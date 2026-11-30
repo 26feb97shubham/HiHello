@@ -5,11 +5,13 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
 import com.app.hihlo.databinding.AdapterStoriesRecyclerBinding
 import com.app.hihlo.model.story_response.StoryUser
+import com.app.hihlo.ui.HomeNew.view.StoryUploadRingView
 import com.bumptech.glide.Glide
 
 class StatusAdapter(
@@ -30,7 +32,18 @@ class StatusAdapter(
     }
 
     inner class ViewHolder(val binding: AdapterStoriesRecyclerBinding) :
-        RecyclerView.ViewHolder(binding.root)
+        RecyclerView.ViewHolder(binding.root) {
+        val storyUploadRing = StoryUploadRingView(binding.root.context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        init {
+            binding.storyUploadRingContainer.addView(storyUploadRing)
+        }
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
 
@@ -58,8 +71,8 @@ class StatusAdapter(
 
             holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
             holder.binding.uploadLayout.isVisible = true
-            holder.binding.storyUploadRing.isVisible = isUploading
-            if (isUploading) holder.binding.storyUploadRing.setProgress(uploadProgress ?: 0)
+            holder.binding.storyUploadRingContainer.isVisible = isUploading
+            if (isUploading) holder.storyUploadRing.setProgress(uploadProgress ?: 0)
             holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
             holder.binding.uploadIcon.isVisible = !isUploading
             holder.binding.uploadLayout.isEnabled = !isUploading
