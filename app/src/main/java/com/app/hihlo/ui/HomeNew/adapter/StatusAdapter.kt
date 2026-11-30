@@ -1,7 +1,6 @@
 package com.app.hihlo.ui.HomeNew.adapter
 
 import android.annotation.SuppressLint
-import android.graphics.Color
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -50,17 +49,17 @@ class StatusAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
 
         val item = list[position]
+        val isUploading = position == 0 && uploadProgress != null
 
         // =========================================================
         // MY STORY
         // =========================================================
         if (position == 0) {
 
-            val isUploading = uploadProgress != null
-            holder.binding.plusBottomRight.isVisible = !isUploading
+            holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
             holder.binding.uploadLayout.isVisible = true
-            holder.binding.storyUploadProgress.isVisible = isUploading
-            holder.binding.storyUploadProgress.progress = uploadProgress ?: 0
+            holder.binding.storyUploadRing.isVisible = isUploading
+            if (isUploading) holder.binding.storyUploadRing.setProgress(uploadProgress ?: 0)
             holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
             holder.binding.uploadIcon.isVisible = !isUploading
             holder.binding.uploadLayout.isEnabled = !isUploading
@@ -80,7 +79,7 @@ class StatusAdapter(
 
             // MY STORY BORDER
             holder.binding.myStoryGradient.background =
-                if (item.isStoriesUploaded) {
+                if (item.isStoriesUploaded && !isUploading) {
 
                     holder.binding.root.resources.getDrawable(
                         R.drawable.story_gradient_border,
@@ -163,14 +162,13 @@ class StatusAdapter(
         // =========================================================
         holder.itemView.setOnClickListener {
             if (position == 0) {
-                if (item.isStoriesUploaded) {
-                    getSelectedTheStory(
-                        2,
-                        item,
-                        position,
-                        holder.binding.root
-                    )
-                }
+                if (isUploading) return@setOnClickListener
+                getSelectedTheStory(
+                    if (item.isStoriesUploaded) 2 else 3,
+                    item,
+                    position,
+                    holder.binding.root
+                )
             } else {
                 getSelectedTheStory(
                     2,
