@@ -1,18 +1,19 @@
 package com.app.hihlo.utils
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -25,6 +26,7 @@ import kotlin.coroutines.resumeWithException
  * are decoded and re-encoded as JPEG; unsupported video formats are transcoded
  * to MP4/H.264/AAC with Media3 Transformer.
  */
+@OptIn(UnstableApi::class)
 object BackendMediaConverter {
     private val acceptedImage = setOf("jpg", "jpeg", "png", "webp", "gif")
     private val acceptedVideo = setOf("mp4", "mov", "qt", "webm", "m4v")
@@ -63,7 +65,8 @@ object BackendMediaConverter {
     }
 
     private suspend fun transcodeVideo(context: Context, source: File): File =
-        suspendCancellableCoroutine { continuation ->
+        withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine { continuation ->
             val output = File(context.cacheDir, "converted_${System.currentTimeMillis()}.mp4")
             val transformer = Transformer.Builder(context)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
@@ -99,6 +102,7 @@ object BackendMediaConverter {
             } catch (error: Exception) {
                 output.delete()
                 if (continuation.isActive) continuation.resumeWithException(error)
+            }
             }
         }
 }
