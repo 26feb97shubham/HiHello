@@ -15,6 +15,10 @@ class StoriesHeaderAdapter(
     var statusAdapter: StatusAdapter? = null
     private var rvStoriesRef: RecyclerView? = null
 
+    fun updateUploadProgress(progress: Int?) {
+        statusAdapter?.updateUploadProgress(progress)
+    }
+
     fun updateStories(stories: List<StoryUser>) {
         if (statusAdapter == null) {
             statusAdapter = StatusAdapter(stories.toMutableList(), onStoryClick)
