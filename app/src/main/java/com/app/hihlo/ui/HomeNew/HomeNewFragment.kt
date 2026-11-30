@@ -75,6 +75,7 @@ import com.app.hihlo.utils.CommonUtils.showCustomDialogWithBinding
 import com.app.hihlo.utils.ImageThumbnailUtils
 import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.MultipartUtils
+import com.app.hihlo.utils.BackendMediaConverter
 import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.ReusablePopup
 import com.app.hihlo.utils.UnfollowUserDialog
@@ -2240,6 +2241,28 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         imageFile: File,
         assetType: String,
         uploadType: String = selectedBottomSheetType
+    ) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val normalized = withContext(Dispatchers.IO) {
+                    BackendMediaConverter.normalize(requireContext(), imageFile, assetType == "V")
+                }
+                uploadImagePrepared(normalized, assetType, uploadType)
+            } catch (error: Exception) {
+                Log.e("HomeNewFragment", "Media conversion failed", error)
+                Toast.makeText(
+                    requireContext(),
+                    "Unsupported media: ${error.message ?: "conversion failed"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun uploadImagePrepared(
+        imageFile: File,
+        assetType: String,
+        uploadType: String
     ) {
         val caption = RTVariable.HEADLINE_CAPTION
         RTVariable.HEADLINE_CAPTION = ""
