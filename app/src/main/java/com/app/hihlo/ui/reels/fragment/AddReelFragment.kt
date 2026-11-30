@@ -86,6 +86,11 @@ import com.app.hihlo.utils.CommonUtils
 import com.app.hihlo.utils.ImageThumbnailUtils
 import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.MultipartUtils
+import com.app.hihlo.utils.BackendMediaConverter
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.app.hihlo.utils.ProgressPercentageDialog
 import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.network_utils.Status
@@ -2797,6 +2802,24 @@ class AddReelFragment : Fragment() {
 
 
     private fun uploadImage(imageFile: File, assetType: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val normalized = withContext(Dispatchers.IO) {
+                    BackendMediaConverter.normalize(requireContext(), imageFile, assetType == "V")
+                }
+                uploadImagePrepared(normalized, assetType)
+            } catch (error: Exception) {
+                Log.e("AddReelFragment", "Media conversion failed", error)
+                Toast.makeText(
+                    requireContext(),
+                    "Unsupported media: ${error.message ?: "conversion failed"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun uploadImagePrepared(imageFile: File, assetType: String) {
         val caption = binding.caption.text.toString()
         val authToken = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(),
