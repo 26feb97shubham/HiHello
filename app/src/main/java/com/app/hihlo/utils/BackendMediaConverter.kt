@@ -1,6 +1,7 @@
 package com.app.hihlo.utils
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.media3.common.MediaItem
@@ -67,42 +68,42 @@ object BackendMediaConverter {
     private suspend fun transcodeVideo(context: Context, source: File): File =
         withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
-            val output = File(context.cacheDir, "converted_${System.currentTimeMillis()}.mp4")
-            val transformer = Transformer.Builder(context)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                        if (continuation.isActive) continuation.resume(output)
-                    }
+                val output = File(context.cacheDir, "converted_${System.currentTimeMillis()}.mp4")
+                val transformer = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) continuation.resume(output)
+                        }
 
-                    override fun onError(
-                        composition: Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException
-                    ) {
-                        output.delete()
-                        if (continuation.isActive) continuation.resumeWithException(
-                            IllegalArgumentException("Video conversion to MP4 failed: ${exportException.message}", exportException)
-                        )
-                    }
-                })
-                .build()
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException
+                        ) {
+                            output.delete()
+                            if (continuation.isActive) continuation.resumeWithException(
+                                IllegalArgumentException("Video conversion to MP4 failed: ${exportException.message}", exportException)
+                            )
+                        }
+                    })
+                    .build()
 
-            continuation.invokeOnCancellation {
-                runCatching { transformer.cancel() }
-                output.delete()
-            }
+                continuation.invokeOnCancellation {
+                    runCatching { transformer.cancel() }
+                    output.delete()
+                }
 
-            try {
-                transformer.start(
-                    EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source))).build(),
-                    output.absolutePath
-                )
-            } catch (error: Exception) {
-                output.delete()
-                if (continuation.isActive) continuation.resumeWithException(error)
-            }
+                try {
+                    transformer.start(
+                        EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source))).build(),
+                        output.absolutePath
+                    )
+                } catch (error: Exception) {
+                    output.delete()
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
             }
         }
 }
