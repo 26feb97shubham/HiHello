@@ -46,22 +46,6 @@
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <ProgressBar
-            android:id="@+id/storyUploadProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="84dp"
-            android:layout_height="3dp"
-            android:layout_marginStart="5dp"
-            android:layout_marginEnd="5dp"
-            android:max="100"
-            android:progress="0"
-            android:progressTint="@color/theme"
-            android:progressBackgroundTint="#55FFFFFF"
-            android:visibility="gone"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintEnd_toEndOf="parent" />
-
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/myStoryCardView"
             android:layout_width="0dp"
@@ -96,8 +80,18 @@
             app:layout_constraintBottom_toTopOf="@id/name"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/storyUploadProgress"
+            app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_bias="1.0" />
+
+        <com.app.hihlo.ui.HomeNew.view.StoryUploadRingView
+            android:id="@+id/storyUploadRing"
+            android:layout_width="94dp"
+            android:layout_height="94dp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@id/myStoryGradient"
+            app:layout_constraintEnd_toEndOf="@id/myStoryGradient"
+            app:layout_constraintStart_toStartOf="@id/myStoryGradient"
+            app:layout_constraintTop_toTopOf="@id/myStoryGradient" />
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/plusBottomRight"
