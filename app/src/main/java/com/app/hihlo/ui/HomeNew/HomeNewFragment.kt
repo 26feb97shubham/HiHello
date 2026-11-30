@@ -1260,10 +1260,12 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel.addStoryLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
+                    storiesHeaderAdapter.updateUploadProgress(null)
                     Log.e("TAG", "Add story success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             val uploadedStoryCount = it.data.payload?.uploadedStoryCount
+                            storiesHeaderAdapter.updateUploadProgress(null)
                             Toast.makeText(
                                 requireContext(),
                                 "Your Story Uploaded Successfully",
@@ -1286,6 +1288,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 Status.LOADING -> {}
 
                 Status.ERROR -> {
+                    storiesHeaderAdapter.updateUploadProgress(null)
                     Log.e("TAG", "Story Upload Failed: ${it.message}")
                 }
             }
@@ -2194,19 +2197,27 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         )?.payload?.authToken
 
         fun proceedUpload(thumbnailUrl: String?, coverFile: File) {
-            showProgressPercentage(true)
+            if (uploadType != "status") showProgressPercentage(true)
             UploaderFactory.create(requireContext()).upload(
                 file = imageFile,
                 assetType = assetType,
                 uploadType = uploadType,
                 onProgress = { pct ->
                     activity?.runOnUiThread {
-                        progressPercentageDialog?.uploadPercentageChange(pct)
+                        if (uploadType == "status") {
+                            storiesHeaderAdapter.updateUploadProgress(pct)
+                        } else {
+                            progressPercentageDialog?.uploadPercentageChange(pct)
+                        }
                     }
                 },
                 onSuccess = { mediaUrl ->
                     activity?.runOnUiThread {
-                        showProgressPercentage(false)
+                        if (uploadType == "status") {
+                            storiesHeaderAdapter.updateUploadProgress(100)
+                        } else {
+                            showProgressPercentage(false)
+                        }
                         if (assetType == "V" && !thumbnailUrl.isNullOrEmpty()) {
                             com.app.hihlo.utils.CoverPhotoCache.saveCover(
                                 requireContext(),
@@ -2238,7 +2249,11 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 },
                 onError = { ex ->
                     activity?.runOnUiThread {
-                        showProgressPercentage(false)
+                        if (uploadType == "status") {
+                            storiesHeaderAdapter.updateUploadProgress(null)
+                        } else {
+                            showProgressPercentage(false)
+                        }
                         Log.e("HomeNewFragment", "Upload error", ex)
                         Toast.makeText(
                             requireContext(),
@@ -2268,7 +2283,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
             if (coverFile != null && coverFile.exists()) {
                 val savedCoverPath = coverFile.absolutePath
-                showProgressPercentage(true)
+                if (uploadType != "status") showProgressPercentage(true)
                 UploaderFactory.create(requireContext()).upload(
                     file = coverFile,
                     assetType = "I",
