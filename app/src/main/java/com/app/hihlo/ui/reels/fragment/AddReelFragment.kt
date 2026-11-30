@@ -2620,6 +2620,30 @@ class AddReelFragment : Fragment() {
 
     //added new method for multi image upload
     private fun uploadImageToS3ForMulti(mediaFiles: List<File>) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val normalizedFiles = withContext(Dispatchers.IO) {
+                    mediaFiles.map { file ->
+                        BackendMediaConverter.normalize(
+                            requireContext(),
+                            file,
+                            MultipartUtils.isVideo(file)
+                        )
+                    }
+                }
+                uploadImageToS3ForMultiPrepared(normalizedFiles)
+            } catch (error: Exception) {
+                Log.e("AddReelFragment", "Multi-media conversion failed", error)
+                Toast.makeText(
+                    requireContext(),
+                    "Unsupported media: ${error.message ?: "conversion failed"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun uploadImageToS3ForMultiPrepared(mediaFiles: List<File>) {
         mediaFiles.forEachIndexed { i, f ->
             Log.e(
                 "Upload>>>", "[$i] name=${f.name} mime=${MultipartUtils.getMimeType(f)} " +
