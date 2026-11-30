@@ -1,20 +1,15 @@
 package com.app.hihlo.utils
 
-import android.webkit.MimeTypeMap
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.net.URLConnection
 
 /**
  * Media type helpers shared by S3 uploads and API multipart uploads.
- *
- * Do not assume that every image is JPEG or every video is MP4. Keep the
- * source extension and send a MIME type matching that extension whenever
- * Android knows it.
+ * API MIME values are restricted to the backend's currently accepted allowlist.
  */
 object MultipartUtils {
 
@@ -31,24 +26,35 @@ object MultipartUtils {
         "tif", "tiff", "webp"
     )
 
-    private val mimeOverrides = mapOf(
-        "heic" to "image/heic",
-        "heif" to "image/heif",
-        "avif" to "image/avif",
-        "jxl" to "image/jxl",
+    private val backendMimeByExtension = mapOf(
+        // Backend-supported image MIME types
+        "jpg" to "image/jpeg",
+        "jpeg" to "image/jpeg",
+        "jpe" to "image/jpeg",
+        "jfif" to "image/jpeg",
+        "jif" to "image/jpeg",
+        "png" to "image/png",
+        "webp" to "image/webp",
+        "gif" to "image/gif",
+
+        // Backend-supported video MIME types
+        "mp4" to "video/mp4",
+        "mov" to "video/quicktime",
+        "qt" to "video/quicktime",
         "m4v" to "video/x-m4v",
-        "3g2" to "video/3gpp2",
-        "3gp" to "video/3gpp",
-        "3gpp" to "video/3gpp",
-        "mkv" to "video/x-matroska",
-        "avi" to "video/x-msvideo",
-        "wmv" to "video/x-ms-wmv",
-        "flv" to "video/x-flv",
-        "ts" to "video/mp2t",
-        "mts" to "video/mp2t",
-        "m2ts" to "video/mp2t",
-        "ogv" to "video/ogg",
         "webm" to "video/webm"
+    )
+
+    private val allowedBackendMimeTypes = setOf(
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/x-m4v",
+        "application/octet-stream"
     )
 
     fun text(value: String): RequestBody =
@@ -58,7 +64,7 @@ object MultipartUtils {
         val extension = file.extension.lowercase()
         if (extension in videoExtensions) return true
         if (extension in imageExtensions) return false
-        return getMimeType(file).startsWith("video/", ignoreCase = true)
+        return file.typeFromExtension().startsWith("video/", ignoreCase = true)
     }
 
     fun resolveAssetType(files: List<File>): String {
@@ -71,23 +77,17 @@ object MultipartUtils {
         }
     }
 
-    /** Returns the best known MIME type without incorrectly labelling unknown files as JPEG. */
+    /**
+     * Return only MIME types accepted by the current backend.
+     * Other media extensions use application/octet-stream, which is accepted
+     * by the backend allowlist.
+     */
     fun getMimeType(file: File): String {
         val extension = file.extension.lowercase()
-        mimeOverrides[extension]?.let { return it }
-
-        val fromAndroid = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(extension)
-        if (!fromAndroid.isNullOrBlank()) return fromAndroid
-
-        val fromName = URLConnection.guessContentTypeFromName(file.name)
-        if (!fromName.isNullOrBlank()) return fromName
-
-        return when {
-            extension in videoExtensions -> "video/*"
-            extension in imageExtensions -> "image/*"
-            else -> "application/octet-stream"
-        }
+        val mimeType = backendMimeByExtension[extension]
+            ?: "application/octet-stream"
+        return mimeType.takeIf { it in allowedBackendMimeTypes }
+            ?: "application/octet-stream"
     }
 
     fun mediaPart(file: File, fieldName: String = "media"): MultipartBody.Part {
@@ -97,5 +97,13 @@ object MultipartUtils {
         val mimeType = getMimeType(file)
         val body = file.asRequestBody(mimeType.toMediaTypeOrNull())
         return MultipartBody.Part.createFormData(fieldName, file.name, body)
+    }
+
+    private fun File.typeFromExtension(): String {
+        return when (extension.lowercase()) {
+            in videoExtensions -> "video/*"
+            in imageExtensions -> "image/*"
+            else -> "application/octet-stream"
+        }
     }
 }
