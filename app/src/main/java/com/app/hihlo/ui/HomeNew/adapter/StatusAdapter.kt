@@ -23,6 +23,13 @@ class StatusAdapter(
     ) -> Unit
 ) : RecyclerView.Adapter<StatusAdapter.ViewHolder>() {
 
+    private var uploadProgress: Int? = null
+
+    fun updateUploadProgress(progress: Int?) {
+        uploadProgress = progress?.coerceIn(0, 100)
+        notifyItemChanged(0)
+    }
+
     inner class ViewHolder(val binding: AdapterStoriesRecyclerBinding) :
         RecyclerView.ViewHolder(binding.root)
 
@@ -49,8 +56,15 @@ class StatusAdapter(
         // =========================================================
         if (position == 0) {
 
-            holder.binding.plusBottomRight.isVisible = true
+            val isUploading = uploadProgress != null
+            holder.binding.plusBottomRight.isVisible = !isUploading
             holder.binding.uploadLayout.isVisible = true
+            holder.binding.storyUploadProgress.isVisible = isUploading
+            holder.binding.storyUploadProgress.progress = uploadProgress ?: 0
+            holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
+            holder.binding.uploadIcon.isVisible = !isUploading
+            holder.binding.uploadLayout.isEnabled = !isUploading
+            holder.binding.uploadLayout.alpha = if (isUploading) 0.85f else 1f
 
             holder.binding.otherStoryCardview.isVisible = false
 
