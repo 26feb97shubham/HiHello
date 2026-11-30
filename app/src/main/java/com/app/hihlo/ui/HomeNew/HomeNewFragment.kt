@@ -1930,7 +1930,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 val contentUri = Uri.parse(uri)
                 RTVariable.HEADLINE_CAPTION = headline
                 Handler(Looper.getMainLooper()).post {
-                    val file = getCacheFileFromContentUri(contentUri)
+                    val file = getCacheFileFromContentUri(contentUri, mediaType)
                     val typeCode = if (mediaType == "video") "V" else "I"
                     file?.let { uploadImage(it, typeCode, "reel") }
                 }
@@ -2009,7 +2009,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                                     val contentUri = Uri.parse(uri)
                                     RTVariable.HEADLINE_CAPTION = headline
                                     Handler(Looper.getMainLooper()).post {
-                                        val file = getCacheFileFromContentUri(contentUri)
+                                        val file = getCacheFileFromContentUri(contentUri, mediaType)
                                         val typeCode = if (mediaType == "video") "V" else "I"
                                         file?.let { uploadImage(it, typeCode, "status") }
                                     }
@@ -2084,36 +2084,70 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         }
     }
 
-    private fun getCacheFileFromContentUri(contentUri: Uri): File? {
+    /**
+     * Copies selected media into app cache with a real extension.
+     * A MediaStore URI's lastPathSegment is commonly just a numeric ID,
+     * not a file extension; that previously caused videos to be sent as JPEG.
+     */
+    private fun getCacheFileFromContentUri(contentUri: Uri, mediaType: String): File? {
         return try {
-            val cursor = requireContext().contentResolver.query(contentUri, null, null, null, null)
-            cursor?.use {
-                if (it.moveToFirst()) {
-                    val dataColumn = it.getColumnIndex(MediaStore.MediaColumns.DATA)
-                    if (dataColumn != -1) {
-                        val filePath = it.getString(dataColumn)
-                        return File(filePath)
-                    }
-                }
+            val resolver = requireContext().contentResolver
+
+            if (contentUri.scheme == "file") {
+                val source = contentUri.path?.let(::File)
+                if (source != null && source.exists() && source.length() > 0L) return source
             }
-            val cacheDir = requireContext().cacheDir
-            // Fallback: copy to a temporary file (if DATA column not available)
+
+            val mimeType = resolver.getType(contentUri)
+            val displayName = resolver.query(
+                contentUri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0) cursor.getString(column) else null
+                } else null
+            }
+
+            val nameExtension = displayName?.substringAfterLast('.', "")
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) }
+            val mimeExtension = android.webkit.MimeTypeMap.getSingleton()
+                .getExtensionFromMimeType(mimeType)
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) }
+            val fallbackExtension =
+                if (mediaType.equals("video", ignoreCase = true)) "mp4" else "jpg"
+            val extension = nameExtension ?: mimeExtension ?: fallbackExtension
+
             val tempFile = File(
-                cacheDir,
-                "temp_${System.currentTimeMillis()}.${
-                    contentUri.lastPathSegment?.substringAfterLast(
-                        '.'
-                    ) ?: "file"
-                }"
+                requireContext().cacheDir,
+                "story_media_${System.currentTimeMillis()}.$extension"
             )
-            requireContext().contentResolver.openInputStream(contentUri)?.use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+            val input = resolver.openInputStream(contentUri)
+                ?: throw IllegalStateException("Unable to open selected media URI: $contentUri")
+            input.use { source ->
+                tempFile.outputStream().use { output -> source.copyTo(output) }
             }
+
+            if (!tempFile.exists() || tempFile.length() <= 0L) {
+                tempFile.delete()
+                throw IllegalStateException("Selected media file is empty")
+            }
+
+            Log.d(
+                "STORY_MEDIA",
+                "Cached media: name=${tempFile.name}, mime=${mimeType ?: "unknown"}, size=${tempFile.length()}"
+            )
             tempFile
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("STORY_MEDIA", "Unable to prepare selected media", e)
+            Toast.makeText(
+                requireContext(),
+                "Unable to read selected media. Please select again.",
+                Toast.LENGTH_SHORT
+            ).show()
             null
         }
     }
