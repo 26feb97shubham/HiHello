@@ -83,9 +83,8 @@
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_bias="1.0" />
 
-        <view
-            class="com.app.hihlo.ui.HomeNew.view.StoryUploadRingView"
-            android:id="@+id/storyUploadRing"
+        <FrameLayout
+            android:id="@+id/storyUploadRingContainer"
             android:layout_width="94dp"
             android:layout_height="94dp"
             android:visibility="gone"
