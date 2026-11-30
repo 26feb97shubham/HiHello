@@ -29,8 +29,13 @@ class S3Uploader(
         onSuccess: (String) -> Unit,
         onError: (Exception) -> Unit,
     ) {
-        val extension = if (assetType == "V") ".mp4" else ".jpg"
-        val objectKey  = "${System.currentTimeMillis()}$extension"
+        // Preserve the actual media extension (MOV, MKV, WEBP, HEIC, etc.).
+        // Generated files without an extension use the conventional fallback.
+        val extension = file.extension
+            .takeIf { it.isNotBlank() }
+            ?.lowercase()
+            ?: if (assetType == "V") "mp4" else "jpg"
+        val objectKey = "${System.currentTimeMillis()}.$extension"
 
         val credentials  = BasicAWSCredentials(accessKey, secretKey)
         val clientConfig = com.amazonaws.ClientConfiguration().apply {
