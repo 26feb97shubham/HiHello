@@ -1260,6 +1260,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel.addStoryLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
+                    storiesHeaderAdapter.updateUploadProgress(null)
                     Log.e("TAG", "Add story success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
