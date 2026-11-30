@@ -1,7 +1,6 @@
 package com.app.hihlo.ui.HomeNew.adapter
 
 import android.annotation.SuppressLint
-import android.graphics.Color
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -50,13 +49,13 @@ class StatusAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
 
         val item = list[position]
+        val isUploading = position == 0 && uploadProgress != null
 
         // =========================================================
         // MY STORY
         // =========================================================
         if (position == 0) {
 
-            val isUploading = uploadProgress != null
             holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
             holder.binding.uploadLayout.isVisible = true
             holder.binding.storyUploadRing.isVisible = isUploading
