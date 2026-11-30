@@ -37,19 +37,6 @@ class StoryUploadRingView @JvmOverloads constructor(
     }
     private var currentProgress = 0f
     private var progressAnimator: ValueAnimator? = null
-    private val ringGradient by lazy {
-        SweepGradient(
-            0f,
-            0f,
-            intArrayOf(
-                ContextCompat.getColor(context, R.color.theme),
-                0xFFFFB45C.toInt(),
-                ContextCompat.getColor(context, R.color.theme)
-            ),
-            floatArrayOf(0f, 0.52f, 1f)
-        )
-    }
-
     init {
         setLayerType(View.LAYER_TYPE_SOFTWARE, null)
     }
@@ -98,8 +85,17 @@ class StoryUploadRingView @JvmOverloads constructor(
 
         canvas.drawCircle(cx, cy, (bounds.width() - strokeWidth) / 2f, trackPaint)
 
-        val shader = ringGradient
-        val matrix = android.graphics.Matrix().apply { setRotate(-90f, 0f, 0f) }
+        val shader = SweepGradient(
+            cx,
+            cy,
+            intArrayOf(
+                ContextCompat.getColor(context, R.color.theme),
+                0xFFFFB45C.toInt(),
+                ContextCompat.getColor(context, R.color.theme)
+            ),
+            floatArrayOf(0f, 0.52f, 1f)
+        )
+        val matrix = android.graphics.Matrix().apply { setRotate(-90f, cx, cy) }
         shader.setLocalMatrix(matrix)
         paint.shader = shader
         canvas.drawArc(bounds, -90f, 360f * (currentProgress / 100f), false, paint)
