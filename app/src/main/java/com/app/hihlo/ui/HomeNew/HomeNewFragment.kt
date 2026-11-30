@@ -2117,9 +2117,26 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             val mimeExtension = android.webkit.MimeTypeMap.getSingleton()
                 .getExtensionFromMimeType(mimeType)
                 ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) }
+            // Explicit mappings cover formats missing from some Android MIME databases.
+            val knownMimeExtension = when (mimeType?.lowercase()) {
+                "image/heic" -> "heic"
+                "image/heif" -> "heif"
+                "image/avif" -> "avif"
+                "image/jxl" -> "jxl"
+                "video/x-matroska" -> "mkv"
+                "video/x-m4v" -> "m4v"
+                "video/3gpp" -> "3gp"
+                "video/3gpp2" -> "3g2"
+                "video/x-msvideo" -> "avi"
+                "video/x-ms-wmv" -> "wmv"
+                "video/x-flv" -> "flv"
+                "video/mp2t" -> "ts"
+                "video/ogg" -> "ogv"
+                else -> null
+            }
             val fallbackExtension =
                 if (mediaType.equals("video", ignoreCase = true)) "mp4" else "jpg"
-            val extension = nameExtension ?: mimeExtension ?: fallbackExtension
+            val extension = nameExtension ?: mimeExtension ?: knownMimeExtension ?: fallbackExtension
 
             val tempFile = File(
                 requireContext().cacheDir,
