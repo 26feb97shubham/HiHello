@@ -109,11 +109,14 @@ object BackgroundVideoRenderer {
                     exportException: ExportException
                 ) {
                     activeTransformer = null
+                    if (output.exists()) output.delete()
                     onError(exportException)
                 }
             })
             transformer.start(editedItem, output.absolutePath)
         } catch (error: Throwable) {
+            activeTransformer = null
+            if (output.exists()) output.delete()
             onError(error)
         }
     }
