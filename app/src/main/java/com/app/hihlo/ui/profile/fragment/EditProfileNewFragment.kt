@@ -332,7 +332,15 @@ class EditProfileNewFragment : Fragment() {
 
     private fun openCropActivity(imageUri: Uri) {
         val options = UCrop.Options().apply {
-            setFreeStyleCropEnabled(true)
+            // Profile avatars are rendered in a circular 1:1 frame throughout the app.
+            // A fixed square crop prevents inconsistent aspect ratios and accidental
+            // edge clipping after the image is uploaded.
+            setFreeStyleCropEnabled(false)
+            setCircleDimmedLayer(false)
+            setShowCropFrame(true)
+            setShowCropGrid(true)
+            setCompressionFormat(android.graphics.Bitmap.CompressFormat.JPEG)
+            setCompressionQuality(92)
         }
         val destinationUri = Uri.fromFile(
             File(
@@ -341,6 +349,8 @@ class EditProfileNewFragment : Fragment() {
             )
         )
         UCrop.of(imageUri, destinationUri)
+            .withAspectRatio(1f, 1f)
+            .withMaxResultSize(1080, 1080)
             .withOptions(options)
             .start(requireContext(), this)
     }
@@ -355,7 +365,10 @@ class EditProfileNewFragment : Fragment() {
                     val resultUri = UCrop.getOutput(data!!)
                     Log.i("TAG", "onActivityResult: " + resultUri)
 //                    binding.ivUserImage.setImageURI(resultUri)
-                    Glide.with(requireContext()).load(resultUri).into(binding.ivUserImage)
+                    Glide.with(requireContext())
+                        .load(resultUri)
+                        .centerCrop()
+                        .into(binding.ivUserImage)
                     val fileImage = uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                     uploadImage(fileImage)
                 }
