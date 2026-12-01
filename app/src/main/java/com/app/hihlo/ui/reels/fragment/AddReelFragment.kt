@@ -1179,13 +1179,6 @@ class AddReelFragment : Fragment() {
 //    }
 
     private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
-        // Reels keep their existing editor-bound export path. This background path is
-        // specifically for single-video Posts.
-        if (UserPreference.selectedMediaToUpload != "post") {
-            renderVideoWithOverlaysAndUploadLegacy(sourceUri)
-            return
-        }
-
         // Capture editor state before navigating away. Media3 Transformer will only use
         // these immutable values and the overlay bitmap; it does not depend on the Fragment.
         val ratio = when (selectedRatioIndex) {
@@ -1238,7 +1231,8 @@ class AddReelFragment : Fragment() {
             sourceViewWidth = playerView.width,
             sourceViewHeight = playerView.height,
             colorMatrix = activeColorMatrix?.copyOf(),
-            postHeightSize = UserPreference.selectedCropRatio
+            postHeightSize = UserPreference.selectedCropRatio,
+            uploadType = if (UserPreference.selectedMediaToUpload == "reel") "reel" else "post"
         )
 
         // No converting/editor screen. The Activity-scoped ViewModel owns the render
