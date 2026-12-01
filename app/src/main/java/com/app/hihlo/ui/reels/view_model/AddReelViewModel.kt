@@ -89,6 +89,10 @@ class AddReelViewModel : ViewModel() {
             sourceViewWidth = sourceViewWidth,
             sourceViewHeight = sourceViewHeight,
             colorMatrix = colorMatrix,
+            onProgress = { renderPercent ->
+                // Reserve the first 30% for video processing; upload continues from 30%.
+                updateHomeUploadProgress((renderPercent * 30 / 100).coerceIn(0, 30))
+            },
             onComplete = { renderedFile ->
                 overlayBitmap?.takeIf { !it.isRecycled }?.recycle()
                 enqueueBackgroundUpload(
@@ -99,7 +103,8 @@ class AddReelViewModel : ViewModel() {
                     caption = caption,
                     mediaFiles = listOf(renderedFile),
                     thumbnailFile = null,
-                    postHeightSize = postHeightSize
+                    postHeightSize = postHeightSize,
+                    progressStart = 30
                 )
             },
             onError = { error ->
@@ -127,7 +132,8 @@ class AddReelViewModel : ViewModel() {
         caption: String,
         mediaFiles: List<File>,
         thumbnailFile: File? = null,
-        postHeightSize: Int = 1
+        postHeightSize: Int = 1,
+        progressStart: Int = 8
     ) {
         val appContext = context.applicationContext
         val files = mediaFiles.filter { it.exists() && it.isFile && it.length() > 0L }
@@ -151,10 +157,12 @@ class AddReelViewModel : ViewModel() {
 
         MediaUploadProcessScope.scope.launch {
             try {
-                updateHomeUploadProgress(8)
+                val safeProgressStart = progressStart.coerceIn(0, 80)
+                val uploadStart = (safeProgressStart + 12).coerceAtMost(92)
+                updateHomeUploadProgress(safeProgressStart)
                 val normalizedFiles = files.mapIndexed { index, file ->
                     val normalized = BackendMediaConverter.normalize(appContext, file, isVideo = MultipartUtils.isVideo(file))
-                    updateHomeUploadProgress(8 + ((index + 1) * 12 / files.size))
+                    updateHomeUploadProgress(safeProgressStart + ((index + 1) * (uploadStart - safeProgressStart) / files.size))
                     normalized
                 }
                 val explicitThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
@@ -171,10 +179,10 @@ class AddReelViewModel : ViewModel() {
                 val resolvedAssetType = MultipartUtils.resolveAssetType(normalizedFiles)
                 val repository = ApiRepository()
                 val progressCallback: (Long, Long) -> Unit = { written, total ->
-                    val percent = (written.coerceAtMost(total) * 78L / total.coerceAtLeast(1L)).toInt()
-                    updateHomeUploadProgress((20 + percent).coerceIn(20, 98))
+                    val percent = (written.coerceAtMost(total) * 100L / total.coerceAtLeast(1L)).toInt()
+                    updateHomeUploadProgress((uploadStart + percent * (98 - uploadStart) / 100).coerceIn(uploadStart, 98))
                 }
-                updateHomeUploadProgress(20)
+                updateHomeUploadProgress(uploadStart)
                 when (uploadType) {
                     "status" -> {
                         val response = repository.addStoryApiMultiPart(token, resolvedAssetType, caption, normalizedFiles, progressCallback)
