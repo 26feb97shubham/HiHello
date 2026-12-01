@@ -1110,7 +1110,12 @@ object FeedPlayer {
 
         val urls = posts.asSequence()
             .take(pageSize.coerceAtLeast(0))
-            .filter { it.asset_type?.uppercase() == "V" }
+            .filter { post ->
+                val type = post.asset_type?.uppercase()
+                type == "V" || (type == "H" &&
+                    (post.playback_url?.isNotBlank() == true ||
+                        post.media?.any { it.playback_url?.isNotBlank() == true } == true))
+            }
             .mapNotNull { post ->
                 // playback_url is the preferred source. HLS URLs are streamed as
                 // media segments and cached by Media3; original_url is fallback only.
