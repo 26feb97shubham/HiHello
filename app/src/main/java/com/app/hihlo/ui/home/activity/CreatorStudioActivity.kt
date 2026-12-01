@@ -4,6 +4,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
@@ -23,9 +27,20 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.transformer.BitmapOverlay
+import androidx.media3.transformer.OverlayEffect
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ExportException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
 
 /**
  * Local creator workspace. Preview tools are non-destructive; publishing hands the
@@ -41,6 +56,8 @@ class CreatorStudioActivity : AppCompatActivity() {
     private var musicUri: Uri? = null
     private var player: ExoPlayer? = null
     private var musicPlayer: MediaPlayer? = null
+    private var transformer: Transformer? = null
+    private var isExporting = false
     private var filterOverlay: View? = null
     private lateinit var drawingLayer: DrawingLayer
     private lateinit var previewFrame: FrameLayout
@@ -155,10 +172,10 @@ class CreatorStudioActivity : AppCompatActivity() {
             addView(filterStrip)
         })
         val publish = Button(this).apply {
-            text = "Continue"
+            text = "Export & Continue"
             setTextColor(Color.WHITE)
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFE94078.toInt()))
-            setOnClickListener { publishMedia() }
+            setOnClickListener { exportAndContinue(this) }
         }
         tools.addView(publish, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
 
@@ -398,22 +415,125 @@ class CreatorStudioActivity : AppCompatActivity() {
         }.setNeutralButton("Delete all") { _, _ -> prefs.edit().remove(KEY_DRAFTS).apply() }.show()
     }
 
-    private fun publishMedia() {
+    private fun exportAndContinue(button: Button) {
+        if (isExporting) return
+        isExporting = true
+        button.isEnabled = false
+        button.text = "Exporting…"
+        Toast.makeText(this, "Applying edits and exporting media", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val outputDir = File(cacheDir, "creator_exports").apply { mkdirs() }
+                val output = File(outputDir, "hihlo_${System.currentTimeMillis()}.mp4")
+                if (mediaType != "V") {
+                    val bitmap = Bitmap.createBitmap(
+                        previewFrame.width.coerceAtLeast(1),
+                        previewFrame.height.coerceAtLeast(1),
+                        Bitmap.Config.ARGB_8888
+                    )
+                    runOnUiThread {
+                        val canvas = Canvas(bitmap)
+                        previewFrame.draw(canvas)
+                        Thread {
+                            try {
+                                val jpg = File(outputDir, "hihlo_${System.currentTimeMillis()}.jpg")
+                                FileOutputStream(jpg).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                                bitmap.recycle()
+                                runOnUiThread { completeExport(jpg, button) }
+                            } catch (error: Exception) {
+                                bitmap.recycle()
+                                runOnUiThread { exportFailed(error, button) }
+                            }
+                        }.start()
+                    }
+                    return@Thread
+                }
+
+                val overlayBitmap = Bitmap.createBitmap(
+                    previewFrame.width.coerceAtLeast(1),
+                    previewFrame.height.coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                )
+                runOnUiThread {
+                    val canvas = Canvas(overlayBitmap)
+                    filterOverlay?.draw(canvas)
+                    drawingLayer.draw(canvas)
+                    overlay.draw(canvas)
+                    Thread {
+                        try {
+                            val overlayEffect = OverlayEffect(
+                                listOf(BitmapOverlay.createStaticBitmapOverlay(overlayBitmap))
+                            )
+                            val editedVideo = EditedMediaItem.Builder(MediaItem.fromUri(mediaUri))
+                                .setEffects(Effects(emptyList(), listOf(overlayEffect)))
+                                .build()
+                            val videoSequence = EditedMediaItemSequence.Builder(listOf(editedVideo)).build()
+                            val compositionBuilder = Composition.Builder(videoSequence)
+                            musicUri?.let { audioUri ->
+                                val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(audioUri))
+                                    .setRemoveVideo(true)
+                                    .build()
+                                val musicSequence = EditedMediaItemSequence.Builder(listOf(musicItem)).build()
+                                compositionBuilder.addSequence(musicSequence)
+                            }
+                            val composition = compositionBuilder.build()
+                            val exportTransformer = Transformer.Builder(this)
+                                .addListener(object : Transformer.Listener {
+                                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                        overlayBitmap.recycle()
+                                        runOnUiThread { completeExport(output, button) }
+                                    }
+                                    override fun onError(
+                                        composition: Composition,
+                                        exportResult: ExportResult,
+                                        exportException: ExportException
+                                    ) {
+                                        overlayBitmap.recycle()
+                                        runOnUiThread { exportFailed(exportException, button) }
+                                    }
+                                })
+                                .build()
+                            transformer = exportTransformer
+                            exportTransformer.start(composition, output.absolutePath)
+                        } catch (error: Exception) {
+                            overlayBitmap.recycle()
+                            runOnUiThread { exportFailed(error, button) }
+                        }
+                    }.start()
+                }
+            } catch (error: Exception) {
+                runOnUiThread { exportFailed(error, button) }
+            }
+        }.start()
+    }
+
+    private fun completeExport(file: File, button: Button) {
+        isExporting = false
+        val exportedUri = Uri.fromFile(file)
         setResult(Activity.RESULT_OK, Intent().apply {
-            putExtra(EXTRA_URI, mediaUri.toString())
-            putExtra(EXTRA_TYPE, mediaType)
+            putExtra(EXTRA_URI, exportedUri.toString())
+            putExtra(EXTRA_TYPE, if (file.extension.equals("mp4", true)) "V" else "I")
             putExtra(EXTRA_MODE, mode)
             putExtra(EXTRA_CAPTION, caption)
             putExtra(EXTRA_STICKER, sticker)
             putExtra(EXTRA_FILTER, filterName)
             putExtra(EXTRA_MUSIC, musicUri?.toString().orEmpty())
         })
+        Toast.makeText(this, "Media exported successfully", Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    private fun exportFailed(error: Throwable, button: Button) {
+        isExporting = false
+        button.isEnabled = true
+        button.text = "Export & Continue"
+        Toast.makeText(this, "Export failed: ${error.localizedMessage ?: "Please try again"}", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
         player?.release()
         musicPlayer?.release()
+        transformer?.cancel()
         super.onDestroy()
     }
 
