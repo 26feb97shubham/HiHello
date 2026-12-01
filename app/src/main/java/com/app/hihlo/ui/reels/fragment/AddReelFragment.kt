@@ -459,6 +459,16 @@ class AddReelFragment : Fragment() {
     private fun dpToPx(dp: Int): Int = (dp * Resources.getSystem().displayMetrics.density).toInt()
 
     private fun setObserver() {
+        viewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
+            if (UserPreference.mediaUploadSource == "profile") {
+                if (progress == null) {
+                    showProgressPercentage(false)
+                } else {
+                    showProgressPercentage(true)
+                    progressPercentageDialog?.uploadPercentageChange(progress)
+                }
+            }
+        }
         viewModel.getAddReelLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
