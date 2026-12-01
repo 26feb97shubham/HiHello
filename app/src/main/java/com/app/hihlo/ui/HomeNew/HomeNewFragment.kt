@@ -1379,7 +1379,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             "Your Post Uploaded Successfully",
                             Toast.LENGTH_SHORT
                         ).show()
-                        hitServiceListApi(1, selectedGender)
                         addReelViewModel.updateHomeUploadProgress(null)
                     } else {
                         addReelViewModel.updateHomeUploadProgress(null)
