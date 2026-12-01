@@ -1,37 +1,27 @@
 package com.app.hihlo.ui.home.fragment
 
-import android.app.Activity.RESULT_OK
-import android.content.Context
-import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import androidx.fragment.app.activityViewModels
-import com.amazonaws.auth.BasicAWSCredentials
-import com.amazonaws.mobileconnectors.s3.transferutility.TransferListener
-import com.amazonaws.mobileconnectors.s3.transferutility.TransferState
-import com.amazonaws.mobileconnectors.s3.transferutility.TransferUtility
-import com.amazonaws.services.s3.AmazonS3Client
 import com.app.hihlo.R
 import com.app.hihlo.base.BaseFragment
 import com.app.hihlo.databinding.FragmentUploadStatusBinding
-import com.app.hihlo.model.add_story.request.AddStoryRequest
 import com.app.hihlo.preferences.LOGIN_DATA
 import com.app.hihlo.preferences.Preferences
 import com.app.hihlo.preferences.UserPreference
 import com.app.hihlo.ui.home.activity.UploadStatusActivity
-import com.app.hihlo.ui.home.view_model.HomeViewModel
-import com.app.hihlo.ui.signUpToHome.LoginResponse
-import com.app.hihlo.utils.MultipartUtils
+import com.app.hihlo.ui.reels.view_model.AddReelViewModel
 import com.app.hihlo.utils.getString
-import com.app.hihlo.utils.logD
+import com.app.hihlo.utils.MultipartUtils
+import com.app.hihlo.preferences.LOGIN_DATA
+import com.app.hihlo.preferences.Preferences
+import com.app.hihlo.ui.signUpToHome.LoginResponse
 import com.app.hihlo.utils.network_utils.Status
 import com.bumptech.glide.Glide
-import com.google.gson.Gson
 import java.io.File
-import kotlin.getValue
 
 class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
 
@@ -39,7 +29,7 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
         return R.layout.fragment_upload_status
     }
 
-    private val viewModel: HomeViewModel by activityViewModels()
+    private val viewModel: AddReelViewModel by activityViewModels()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
@@ -84,7 +74,6 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
         }
 
         setUI()
-        setObserver()
         onClick()
     }
 
@@ -128,153 +117,31 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
         }
     }
 
-    private fun setObserver() {
-        viewModel.addStoryLiveData().observe(viewLifecycleOwner) {
-            when (it.status) {
-                Status.SUCCESS -> {
-                    Log.e("TAG", "Add story success: ${Gson().toJson(it)}")
-                    if (it.data?.status == 1) {
-                        if (it.data.code == 200) {
-                            (activity as? UploadStatusActivity)?.apply {
-                                setResult(
-                                    RESULT_OK,
-                                    Intent().apply {
-                                        putExtra("statusUploaded", "true")
-                                    }
-                                )
-                                finish()
-                            }
-                        }
-                    }
-                }
-
-                Status.LOADING -> {
-                }
-
-                Status.ERROR -> {
-                    Log.e("TAG", "Login Failed: ${it.message}")
-                }
-            }
-        }
-    }
-
     private fun onClick() {
-        binding.apply {
-            backButton.setOnClickListener {
-                (context as UploadStatusActivity).finish()
-            }
+        binding.backButton.setOnClickListener { (activity as? UploadStatusActivity)?.finish() }
+        binding.btnDone.setOnClickListener { beginBackgroundStoryUpload() }
+        binding.uploadButton.setOnClickListener { beginBackgroundStoryUpload() }
+    }
 
-            binding.btnDone.setOnClickListener {
-                UserPreference.uploadStatusFile?.let { file ->
-                    uploadImage(file, UserPreference.selectedMediaType)
-                }
-            }
-
-            binding.uploadButton.setOnClickListener {
-                UserPreference.uploadStatusFile?.let { file ->
-                    uploadImage(file, UserPreference.selectedMediaType)
-                }
-            }
+    private fun beginBackgroundStoryUpload() {
+        val file = UserPreference.uploadStatusFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+        if (file == null) {
+            android.widget.Toast.makeText(requireContext(), "Selected story media is missing", android.widget.Toast.LENGTH_SHORT).show()
+            return
         }
-    }
-
-    private fun uploadImage(imageFile: File, assetType: String) {
-        val s3Data = Preferences.getCustomModelPreference<LoginResponse>(
-            requireContext(),
-            LOGIN_DATA
-        )?.payload?.S3Details
-        val bucketName = s3Data?.BUCKET_NAME
-        val objectKey = "${System.currentTimeMillis()}"
-        uploadImageToS3(
-            requireContext(),
-            imageFile,
-            bucketName ?: "",
-            objectKey,
-            s3Data?.ACCESS_KEY ?: "",
-            s3Data?.SECRET_KEY ?: "",
-            assetType
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken.orEmpty()
+        viewModel.enqueueBackgroundUpload(
+            context = requireContext().applicationContext,
+            token = token,
+            uploadType = "status",
+            assetType = if (MultipartUtils.isVideo(file)) "V" else "I",
+            caption = binding.caption.getString(),
+            mediaFiles = listOf(file)
         )
-    }
-
-    fun uploadImageToS3(
-        context: Context,
-        file: File,
-        bucketName: String,
-        objectKey: String,
-        accessKey: String,
-        secretKey: String,
-        assetType: String,
-    ) {
-        // Initialize S3 client
-        val s3Client = initializeS3Client(accessKey, secretKey)
-        val transferUtility = TransferUtility.builder()
-            .context(context)
-            .s3Client(s3Client)
-            .build()
-        com.amazonaws.mobileconnectors.s3.transferutility.TransferNetworkLossHandler.getInstance(
-            context
-        )
-        val uploadObserver = transferUtility.upload(bucketName, objectKey, file)
-        showProgressPercentage(true)
-        uploadObserver.setTransferListener(object : TransferListener {
-            override fun onStateChanged(id: Int, state: TransferState) {
-                if (state == TransferState.COMPLETED) {
-                    showProgressPercentage(false)
-                    val urlCdn = Preferences.getCustomModelPreference<LoginResponse>(
-                        requireContext(),
-                        LOGIN_DATA
-                    )?.payload?.AWS_CDN_URL
-
-                    val slash = "/"
-                    val mediaUrl = "$urlCdn$slash$objectKey"
-                    uploadStory(listOf(file), binding.caption.getString())
-                    /*viewModel.hitAddStoryDataApi(
-                        "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
-                            requireContext(),
-                            LOGIN_DATA
-                        )?.payload?.authToken,
-                        AddStoryRequest(
-                            assetUrl = mediaUrl,
-                            assetType = assetType,
-                            caption = binding.caption.getString()
-                        )
-                    )*/
-                } else if (state == TransferState.FAILED) {
-                    showProgressPercentage(false)
-                }
-            }
-
-            override fun onProgressChanged(id: Int, bytesCurrent: Long, bytesTotal: Long) {
-                val percentDone = (bytesCurrent.toFloat() / bytesTotal.toFloat() * 100).toInt()
-                if (progressPercentageDialog != null) {
-                    progressPercentageDialog?.uploadPercentageChange(percentDone)
-                }
-            }
-
-            override fun onError(id: Int, ex: Exception) {
-                showProgressPercentage(false)
-            }
-        })
-    }
-    private fun uploadStory(mediaFiles: List<File>, caption: String) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-        viewModel.hitAddStoryDataApiMultiPart(
-            token = authToken,
-            assetType = assetType,
-            caption = caption,
-            mediaFiles = mediaFiles
-        )
-
-    }
-    fun initializeS3Client(accessKey: String, secretKey: String): AmazonS3Client {
-        val credentials = BasicAWSCredentials(accessKey, secretKey)
-        val clientConfig = com.amazonaws.ClientConfiguration()
-        clientConfig.connectionTimeout = 120000 // 120 sec
-        clientConfig.socketTimeout = 120000 // 120 sec
-        clientConfig.maxErrorRetry = 5 // Retry in case of network issues
-        return AmazonS3Client(credentials)
+        // Return to Home immediately; the process-scoped upload continues in background.
+        (activity as? UploadStatusActivity)?.apply {
+            setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
+            finish()
+        }
     }
 }
