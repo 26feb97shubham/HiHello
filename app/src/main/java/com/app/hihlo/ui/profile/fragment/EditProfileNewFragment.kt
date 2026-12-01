@@ -109,6 +109,7 @@ class EditProfileNewFragment : Fragment() {
     var from = ""
 
     var selectedImageUri = Uri.EMPTY
+    @Volatile private var isProfileImageUploading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -633,6 +634,7 @@ class EditProfileNewFragment : Fragment() {
                     val slash = "/"
                     val imageUrl = "$urlCdn$slash$objectKey"
                     newImageUrl = imageUrl
+                    isProfileImageUploading = false
                     println("Image URL: $imageUrl")
                     val loginData =
                         Preferences.getCustomModelPreference<LoginResponse>(safeContext, LOGIN_DATA)
@@ -646,6 +648,7 @@ class EditProfileNewFragment : Fragment() {
                     )
 
                 } else if (state == TransferState.FAILED) {
+                    isProfileImageUploading = false
                     // Handle failure
                     println("Upload failed")
                 }
@@ -659,6 +662,7 @@ class EditProfileNewFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                isProfileImageUploading = false
                 // Handle error
                 ex.printStackTrace()
             }
@@ -671,7 +675,9 @@ class EditProfileNewFragment : Fragment() {
             LOGIN_DATA
         )?.payload?.S3Details
         val bucketName = s3Data?.BUCKET_NAME
-        val objectKey = "${System.currentTimeMillis()}"
+        val extension = imageFile.extension.ifBlank { "jpg" }
+        val objectKey = "${System.currentTimeMillis()}.$extension"
+        isProfileImageUploading = true
         uploadImageToS3(
             requireContext(),
             imageFile,
@@ -728,6 +734,10 @@ class EditProfileNewFragment : Fragment() {
     }
 
     private fun checkValidation() {
+        if (isProfileImageUploading) {
+            Toast.makeText(requireActivity(), "Profile photo is still uploading. Please wait.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val etName = binding.etName.getString()
         val etUserName = binding.etUserName.getString()
         val etPhone = binding.etPhoneNumber.getString()
