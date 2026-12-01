@@ -60,6 +60,7 @@ import com.app.hihlo.network_call.RetrofitBuilder
 import com.app.hihlo.preferences.LOGIN_DATA
 import com.app.hihlo.preferences.Preferences
 import com.app.hihlo.ui.HomeNew.adapter.PostsAdapter
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.ui.HomeNew.utility.CircleOutlineProvider
 import com.app.hihlo.ui.home.activity.HomeActivity
 import com.app.hihlo.ui.home.view_model.NewStoryViewModel
@@ -465,7 +466,7 @@ class PlayStatusActivity : AppCompatActivity() {
 
         // Prefetch only the initial HLS segment for videos in this user's story
         // page. Remaining segments are requested on demand during playback.
-        PostsAdapter.FeedPlayer.prebufferPage(
+        FeedPlayer.prebufferPage(
             this,
             user.stories.take(10).map { item ->
                 com.app.hihlo.model.home.response.Post(
