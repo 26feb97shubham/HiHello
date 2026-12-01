@@ -7,5 +7,6 @@ data class Story(
     val caption: String,
     val created_at: String,
     val is_seen: Int,
-    val seen_count: Int? = 0
+    val seen_count: Int? = 0,
+    val playback_url: String? = null
 )
