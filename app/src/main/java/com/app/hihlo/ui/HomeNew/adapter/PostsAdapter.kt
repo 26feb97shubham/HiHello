@@ -978,7 +978,6 @@ object FeedPlayer {
         var url: String? = null
     }
     private var hlsFactory: androidx.media3.exoplayer.hls.HlsMediaSource.Factory? = null
-    private var cache: androidx.media3.datasource.cache.SimpleCache? = null
     private var cacheFactory: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
     @Volatile private var slots: List<Slot>? = null
     private var active: Slot? = null
@@ -1005,20 +1004,8 @@ object FeedPlayer {
     @Synchronized
     private fun factory(context: Context): androidx.media3.datasource.cache.CacheDataSource.Factory {
         cacheFactory?.let { return it }
-        val app = context.applicationContext
-        val c = cache ?: androidx.media3.datasource.cache.SimpleCache(
-            java.io.File(app.cacheDir, "feed_video"),
-            androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(CACHE_BYTES),
-            androidx.media3.database.StandaloneDatabaseProvider(app)
-        ).also { cache = it }
-
-        return androidx.media3.datasource.cache.CacheDataSource.Factory()
-            .setCache(c)
-            .setUpstreamDataSourceFactory(
-                androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(true)
-            )
-            .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return com.app.hihlo.utils.VideoCacheManager
+            .buildCacheDataSource(context.applicationContext)
             .also { cacheFactory = it }
     }
 
