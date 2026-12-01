@@ -49,6 +49,31 @@ class CustomRefreshHeader @JvmOverloads constructor(
         // Kept for backward compatibility; standard compact header does not push content down excessively
     }
 
+    fun startFooterLoading() {
+        imageView.visibility = View.VISIBLE
+        imageView.alpha = 1f
+        rotationAnimator?.cancel()
+        rotationAnimator = ObjectAnimator.ofFloat(imageView, "rotation", imageView.rotation, imageView.rotation + 360f).apply {
+            duration = 800
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            start()
+        }
+    }
+
+    fun stopFooterLoading() {
+        rotationAnimator?.cancel()
+        rotationAnimator = null
+        imageView.rotation = 0f
+        imageView.alpha = 0f
+        imageView.visibility = View.INVISIBLE
+    }
+
+    override fun onDetachedFromWindow() {
+        stopFooterLoading()
+        super.onDetachedFromWindow()
+    }
+
     override fun getView(): View = this
 
     override fun getSpinnerStyle(): SpinnerStyle = SpinnerStyle.Translate
