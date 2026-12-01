@@ -173,7 +173,15 @@ class HomeActivity : BaseActivity<ActivityHomeBinding>(), ScrollDirectionListene
         UserPreference.selectedCropRatio = if (mode == "story" || mode == "instant") 3 else 2
         try {
             when (mode) {
-                "story", "instant" -> navController.navigate(R.id.action_homeNewFragment_to_newStoryFragment)
+                "story", "instant" -> {
+                    val localPath = mediaUri.path
+                    if (localPath.isNullOrBlank()) {
+                        Toast.makeText(this, "Captured media file is unavailable.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        UserPreference.uploadStatusFile = java.io.File(localPath)
+                        startActivity(Intent(this, UploadStatusActivity::class.java))
+                    }
+                }
                 "live" -> Toast.makeText(this, "Live streaming needs server-side session integration.", Toast.LENGTH_LONG).show()
                 else -> navController.navigate(R.id.action_homeNewFragment_to_addReelFragment)
             }
