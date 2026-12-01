@@ -448,6 +448,7 @@ class PlayStatusActivity : AppCompatActivity() {
         return (dp * resources.displayMetrics.density).toInt()
     }
 
+    @OptIn(UnstableApi::class)
     private fun playCurrentStory() {
         if (currentUserIndex !in userStoryList.indices) {
             finish()
