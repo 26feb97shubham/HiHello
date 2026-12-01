@@ -122,6 +122,7 @@ class AddReelFragment : Fragment() {
 
     // Creative editing state
     private var activeColorFilter: ColorMatrixColorFilter? = null
+    private var activeColorMatrix: FloatArray? = null
     private var customMusicUrl: String? = null
     private var statusMediaPlayer: MediaPlayer? = null
     private var selectedView: View? = null
@@ -1052,396 +1053,65 @@ class AddReelFragment : Fragment() {
     }
 
 //    private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
-//        val durationMs = getVideoDuration(sourceUri)
-//        showProgressPercentage(true)
-//        val width = (binding.pagerContainer.width / 2) * 2
-//        val height = (binding.pagerContainer.height / 2) * 2
-//        if (width <= 0 || height <= 0) {
-//            showProgressPercentage(false)
-//            val file = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
-//                val f = File(sourceUri.path ?: "")
-//                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(sourceUri, requireActivity())
-//            } else {
-//                MediaUtils.uriToFile(sourceUri, requireActivity())
-//            }
-//            uploadImage(file, "V")
-//            return
-//        }
-//
-//        val videoFile = File(requireContext().cacheDir, "HiHlo_post_${System.currentTimeMillis()}.mp4")
-//        try {
-//            mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-//                MediaRecorder(requireContext())
-//            } else {
-//                @Suppress("DEPRECATION")
-//                MediaRecorder()
-//            }
-//            mediaRecorder?.apply {
-//                setVideoSource(MediaRecorder.VideoSource.SURFACE)
-//                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-//                setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-//                setVideoSize(width, height)
-//                setVideoFrameRate(30)
-//                setVideoEncodingBitRate(8000000)
-//                setOutputFile(videoFile.absolutePath)
-//                prepare()
-//                start()
-//            }
-//        } catch (e: Exception) {
-//            Log.e("AddReelFragment", "MediaRecorder start failed", e)
-//            showProgressPercentage(false)
-//            val file = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
-//                val f = File(sourceUri.path ?: "")
-//                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(sourceUri, requireActivity())
-//            } else {
-//                MediaUtils.uriToFile(sourceUri, requireActivity())
-//            }
-//            uploadImage(file, "V")
-//            return
-//        }
-//
-//        isRecording = true
-//        val recordingSurface = mediaRecorder!!.surface
-//        renderThread = HandlerThread("VideoRenderThread")
-//        renderThread?.start()
-//        val renderHandler = Handler(renderThread!!.looper)
-//        val frameInterval = 1000L / 30L
-//
-//        // Seek video to 0 and play
-//        videoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
-//        videoPlayer?.volume = 0f
-//        videoPlayer?.seekTo(0)
-//        videoPlayer?.play()
-//
-//        val textureView = binding.videoPlayerView.videoSurfaceView as? TextureView
-//        val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-//            if (activeColorFilter != null) {
-//                colorFilter = activeColorFilter
-//            }
-//        }
-//
-//        var lastValidVideoBmp: Bitmap? = null
-//
-//        val renderRunnable = object : Runnable {
-//            override fun run() {
-//                if (!isRecording) return
-//                try {
-//                    val canvas = recordingSurface.lockHardwareCanvas()
-//                    if (canvas != null) {
-//                        canvas.drawColor(Color.BLACK)
-//                        val currentBmp = textureView?.bitmap
-//                        if (currentBmp != null) {
-//                            lastValidVideoBmp?.recycle()
-//                            lastValidVideoBmp = currentBmp
-//                        }
-//                        val drawBmp = currentBmp ?: lastValidVideoBmp
-//                        if (drawBmp != null) {
-//                            val bmpW = drawBmp.width.toFloat()
-//                            val bmpH = drawBmp.height.toFloat()
-//                            val scale = Math.min(width.toFloat() / bmpW, height.toFloat() / bmpH)
-//                            val dstW = bmpW * scale
-//                            val dstH = bmpH * scale
-//                            val left = (width - dstW) / 2f
-//                            val top = (height - dstH) / 2f
-//                            val dstRect = RectF(left, top, left + dstW, top + dstH)
-//                            canvas.save()
-//                            canvas.translate(binding.videoPlayerView.translationX, binding.videoPlayerView.translationY)
-//                            canvas.scale(binding.videoPlayerView.scaleX, binding.videoPlayerView.scaleY, width / 2f, height / 2f)
-//                            canvas.rotate(binding.videoPlayerView.rotation, width / 2f, height / 2f)
-//                            canvas.drawBitmap(drawBmp, null, dstRect, filterPaint)
-//                            canvas.restore()
-//                        } else {
-//                            canvas.save()
-//                            canvas.translate(binding.videoPlayerView.translationX, binding.videoPlayerView.translationY)
-//                            canvas.scale(binding.videoPlayerView.scaleX, binding.videoPlayerView.scaleY, width / 2f, height / 2f)
-//                            canvas.rotate(binding.videoPlayerView.rotation, width / 2f, height / 2f)
-//                            binding.videoPlayerView.draw(canvas)
-//                            canvas.restore()
-//                        }
-//                        if (binding.overlayContainer.childCount > 0) {
-//                            binding.overlayContainer.draw(canvas)
-//                        }
-//                        recordingSurface.unlockCanvasAndPost(canvas)
-//                    }
-//                } catch (e: Exception) {
-//                    Log.e("AddReelFragment", "Frame drawing error", e)
-//                }
-//                renderHandler.postDelayed(this, frameInterval)
-//            }
-//        }
-//        renderHandler.post(renderRunnable)
-//
-//        Handler(Looper.getMainLooper()).postDelayed({
-//            stopVideoRecordingAndUpload(videoFile, sourceUri, durationMs)
-//        }, durationMs.coerceAtLeast(1000L))
-//    }
-
-    private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
-//        val durationMs = getVideoDuration(sourceUri)
-//        showProgressPercentage(true)
-//        val width = (binding.pagerContainer.width / 2) * 2
-//        val height = (binding.pagerContainer.height / 2) * 2
-
-        val durationMs = getVideoDuration(sourceUri)
-        showProgressPercentage(true)
-
-        // Final uploaded video resolution.
-        // Keep a fixed width and calculate height from the selected ratio.
-        val width = 1080
-
-//        val ratio = when (selectedRatioIndex) {
-//            0 -> 1f        // 1:1
-//            1 -> 0.8f      // 4:5
-//            2 -> 0.75f     // 3:4
-//            3 -> 4f / 3f   // 4:3
-//            else -> 1f
-//        }
-
+        // Capture every editor-dependent value before leaving this Fragment. The renderer
+        // itself uses Media3 Transformer and never reads TextureView/Fragment views.
         val ratio = when (selectedRatioIndex) {
-            1 -> 1f        // 1:1
-            2 -> 0.8f      // 4:5
-            3 -> 0.75f     // 3:4
-            4 -> 4f / 3f   // 4:3
+            2 -> 4f / 5f
+            3 -> 3f / 4f
+            4 -> 4f / 3f
             else -> 1f
         }
+        val outputWidth = 1080
+        val outputHeight = ((outputWidth / ratio).toInt() / 2) * 2
+        val playerView = binding.videoPlayerView
 
-        val height = (width / ratio).toInt()
+        val overlayBitmap = if (
+            binding.overlayContainer.width > 0 && binding.overlayContainer.height > 0 &&
+            binding.overlayContainer.childCount > 0
+        ) {
+            Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val canvas = Canvas(bitmap)
+                canvas.scale(
+                    outputWidth.toFloat() / binding.overlayContainer.width,
+                    outputHeight.toFloat() / binding.overlayContainer.height
+                )
+                binding.overlayContainer.draw(canvas)
+            }
+        } else null
 
-        // MediaRecorder requires even dimensions.
-        val finalWidth = if (width % 2 == 0) width else width - 1
-        val finalHeight = if (height % 2 == 0) height else height - 1
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(), LOGIN_DATA
+        )?.payload?.authToken.orEmpty()
+        val captionText = binding.caption.text?.toString().orEmpty()
+        val appContext = requireContext().applicationContext
 
-        Log.d(
-            "VIDEO_CROP_DEBUG",
-            """
-    ==============================
-    VIDEO RENDER START
-    selectedRatioIndex = $selectedRatioIndex
-    ratio = $ratio
-    outputWidth = $finalWidth
-    outputHeight = $finalHeight
-    outputAspectRatio = ${finalWidth.toFloat() / finalHeight.toFloat()}
-    sourceUri = $sourceUri
-    ==============================
-    """.trimIndent()
+        playerView.player?.pause()
+        videoPlayer?.pause()
+
+        viewModel.enqueueBackgroundVideoPost(
+            context = appContext,
+            sourceUri = sourceUri,
+            token = token,
+            caption = captionText,
+            overlayBitmap = overlayBitmap,
+            outputWidth = outputWidth,
+            outputHeight = outputHeight,
+            scaleX = playerView.scaleX,
+            scaleY = playerView.scaleY,
+            rotationDegrees = playerView.rotation,
+            translationX = playerView.translationX,
+            translationY = playerView.translationY,
+            sourceViewWidth = playerView.width,
+            sourceViewHeight = playerView.height,
+            colorMatrix = activeColorMatrix?.copyOf(),
+            postHeightSize = UserPreference.selectedCropRatio
         )
 
-        if (finalWidth <= 0 || finalHeight <= 0) {
-            showProgressPercentage(false)
-            val file = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
-                val f = File(sourceUri.path ?: "")
-                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(
-                    sourceUri,
-                    requireActivity()
-                )
-            } else {
-                MediaUtils.uriToFile(sourceUri, requireActivity())
-            }
-            uploadImage(file, "V")
-            return
+        // No converting dialog/editor wait. Background rendering and upload continue
+        // through the Activity ViewModel after this screen is removed.
+        if (UserPreference.mediaUploadSource != "profile") {
+            (requireActivity() as? HomeActivity)?.popBackToHome()
         }
-
-        val videoFile =
-            File(requireContext().cacheDir, "HiHlo_post_${System.currentTimeMillis()}.mp4")
-        try {
-            mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(requireContext())
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            mediaRecorder?.apply {
-                setVideoSource(MediaRecorder.VideoSource.SURFACE)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-//                setVideoSize(width, height)
-                setVideoSize(finalWidth, finalHeight)
-                setVideoFrameRate(30)
-                setVideoEncodingBitRate(8000000)
-                setOutputFile(videoFile.absolutePath)
-                prepare()
-                start()
-            }
-        } catch (e: Exception) {
-            Log.e("AddReelFragment", "MediaRecorder start failed", e)
-            showProgressPercentage(false)
-            val file = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
-                val f = File(sourceUri.path ?: "")
-                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(
-                    sourceUri,
-                    requireActivity()
-                )
-            } else {
-                MediaUtils.uriToFile(sourceUri, requireActivity())
-            }
-            uploadImage(file, "V")
-            return
-        }
-
-        isRecording = true
-        val recordingSurface = mediaRecorder!!.surface
-        renderThread = HandlerThread("VideoRenderThread")
-        renderThread?.start()
-        val renderHandler = Handler(renderThread!!.looper)
-        val frameInterval = 1000L / 30L
-
-        // Seek video to 0 and play
-        videoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
-        videoPlayer?.volume = 0f
-        videoPlayer?.seekTo(0)
-        videoPlayer?.play()
-
-        val textureView = binding.videoPlayerView.videoSurfaceView as? TextureView
-        val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            if (activeColorFilter != null) {
-                colorFilter = activeColorFilter
-            }
-        }
-
-        var lastValidVideoBmp: Bitmap? = null
-
-        var debugFrameCount = 0
-
-        val renderRunnable = object : Runnable {
-            override fun run() {
-                if (!isRecording) return
-                try {
-                    val canvas = recordingSurface.lockHardwareCanvas()
-                    if (canvas != null) {
-                        canvas.drawColor(Color.BLACK)
-                        val currentBmp = textureView?.bitmap
-                        if (currentBmp != null) {
-                            lastValidVideoBmp?.recycle()
-                            lastValidVideoBmp = currentBmp
-                        }
-                        val drawBmp = currentBmp ?: lastValidVideoBmp
-                        if (drawBmp != null) {
-//                            val bmpW = drawBmp.width.toFloat()
-//                            val bmpH = drawBmp.height.toFloat()
-//                            val scale = Math.min(width.toFloat() / bmpW, height.toFloat() / bmpH)
-//                            val dstW = bmpW * scale
-//                            val dstH = bmpH * scale
-//                            val left = (width - dstW) / 2f
-//                            val top = (height - dstH) / 2f
-//                            val dstRect = RectF(left, top, left + dstW, top + dstH)
-
-                            val bmpW = drawBmp.width.toFloat()
-                            val bmpH = drawBmp.height.toFloat()
-
-                            Log.d(
-                                "VIDEO_CROP_DEBUG",
-                                "SOURCE FRAME: bmpW=$bmpW bmpH=$bmpH " +
-                                        "bmpAspect=${bmpW / bmpH}"
-                            )
-
-                            // Scale the video so the entire output area is covered.
-                            // This gives us CENTER_CROP behavior.
-                            val scale = Math.max(width.toFloat() / bmpW, height.toFloat() / bmpH)
-                            Log.d(
-                                "VIDEO_CROP_DEBUG",
-                                "CROP SCALE: " +
-                                        "scale=$scale " +
-                                        "output=${width}x${height}"
-                            )
-
-                            val dstW = bmpW * scale
-                            val dstH = bmpH * scale
-                            val left = (width - dstW) / 2f
-                            val top = (height - dstH) / 2f
-                            val dstRect = RectF(left, top, left + dstW, top + dstH)
-
-//                            Log.d(
-//                                "VIDEO_CROP_DEBUG",
-//                                """
-//                                DRAW RECT:
-//                                left=$left
-//                                top=$top
-//                                right=${left + dstW}
-//                                bottom=${top + dstH}
-//                                dstWidth=$dstW
-//                                dstHeight=$dstH
-//                                cropOverflowX=${dstW - width}
-//                                cropOverflowY=${dstH - height}
-//                                """.trimIndent()
-//                            )
-
-                            if (debugFrameCount < 3) {
-                                Log.d(
-                                    "VIDEO_CROP_DEBUG",
-                                    "SOURCE FRAME: bmpW=$bmpW bmpH=$bmpH " +
-                                            "bmpAspect=${bmpW / bmpH}"
-                                )
-
-                                Log.d(
-                                    "VIDEO_CROP_DEBUG",
-                                    "CROP SCALE: scale=$scale output=${width}x${height}"
-                                )
-
-                                Log.d(
-                                    "VIDEO_CROP_DEBUG",
-                                    """
-                                    DRAW RECT:
-                                    left=$left
-                                    top=$top
-                                    right=${left + dstW}
-                                    bottom=${top + dstH}
-                                    dstWidth=$dstW
-                                    dstHeight=$dstH
-                                    cropOverflowX=${dstW - width}
-                                    cropOverflowY=${dstH - height}
-                                    """.trimIndent()
-                                )
-
-                                debugFrameCount++
-                            }
-
-                            canvas.save()
-                            canvas.translate(
-                                binding.videoPlayerView.translationX,
-                                binding.videoPlayerView.translationY
-                            )
-                            canvas.scale(
-                                binding.videoPlayerView.scaleX,
-                                binding.videoPlayerView.scaleY,
-                                width / 2f,
-                                height / 2f
-                            )
-                            canvas.rotate(binding.videoPlayerView.rotation, width / 2f, height / 2f)
-                            canvas.drawBitmap(drawBmp, null, dstRect, filterPaint)
-                            canvas.restore()
-                        } else {
-                            canvas.save()
-                            canvas.translate(
-                                binding.videoPlayerView.translationX,
-                                binding.videoPlayerView.translationY
-                            )
-                            canvas.scale(
-                                binding.videoPlayerView.scaleX,
-                                binding.videoPlayerView.scaleY,
-                                width / 2f,
-                                height / 2f
-                            )
-                            canvas.rotate(binding.videoPlayerView.rotation, width / 2f, height / 2f)
-                            binding.videoPlayerView.draw(canvas)
-                            canvas.restore()
-                        }
-                        if (binding.overlayContainer.childCount > 0) {
-                            binding.overlayContainer.draw(canvas)
-                        }
-                        recordingSurface.unlockCanvasAndPost(canvas)
-                    }
-                } catch (e: Exception) {
-                    Log.e("AddReelFragment", "Frame drawing error", e)
-                }
-
-                renderHandler.postDelayed(this, frameInterval)
-            }
-        }
-        renderHandler.post(renderRunnable)
-
-        Handler(Looper.getMainLooper()).postDelayed({
-            stopVideoRecordingAndUpload(videoFile, sourceUri, durationMs)
-        }, durationMs.coerceAtLeast(1000L))
     }
 
 
@@ -1740,6 +1410,7 @@ class AddReelFragment : Fragment() {
         )
 
         binding.rvFilters.adapter = FilterAdapter(filters) { filter ->
+            activeColorMatrix = filter.colorMatrix?.getArray()?.copyOf()
             activeColorFilter =
                 if (filter.colorMatrix != null) ColorMatrixColorFilter(filter.colorMatrix) else null
             binding.filterOverlay.colorFilter = activeColorFilter
