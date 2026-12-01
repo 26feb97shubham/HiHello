@@ -114,6 +114,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     var adapter: AdapterUserPostList? = null
     var post_position: Int = 0
     private var isLoadingMore = false
+    private val feedPageSize = 10
     private val viewModel3: ReelsViewModel by viewModels()
     private val viewModel4: ReelsViewModel by viewModels()
     var totalAvailableCoins: Int? = null
@@ -341,7 +342,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
                 val totalItemCount = layoutManager.itemCount
                 val lastVisibleItem = layoutManager.findLastVisibleItemPosition()
-                if (!isLoadingMore && viewModel.hasNextPage && totalItemCount > 0 && lastVisibleItem >= totalItemCount - 2) {
+                if (!isLoadingMore && viewModel.hasNextPage && totalItemCount > 0 && lastVisibleItem >= totalItemCount - 4) {
                     isLoadingMore = true
                     viewModel.currentPage++
                     postAdapter.showLoadingFooter(true)
@@ -475,6 +476,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     private fun setupRecyclerView() {
         storiesHeaderAdapter = StoriesHeaderAdapter(::getSelectedTheStory)
         binding.rvPost.apply {
+            setHasFixedSize(true)
+            setItemViewCacheSize(4)
+            recycledViewPool.setMaxRecycledViews(0, 6)
             postAdapter = PostsAdapter(
                 actionListener = object : PostsAdapter.PostActionListener {
                     override fun onPostAction(
@@ -985,7 +989,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             LOGIN_DATA
         )?.payload?.authToken
 
-        viewModel.hitHomeDataApi(token, page.toString(), "5", "0")
+        viewModel.hitHomeDataApi(token, page.toString(), feedPageSize.toString(), "0")
 
         if (page == 1) {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -1164,7 +1168,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
                             val newPosts = it.data.payload.posts ?: emptyList()
                             viewModel.hasNextPage =
-                                it.data.payload.pagination?.hasNextPage ?: newPosts.isNotEmpty()
+                                it.data.payload.pagination?.hasNextPage ?: (newPosts.size >= feedPageSize)
 
                             if (viewModel.currentPage == 1) {
                                 viewModel.postsCache.clear()
@@ -1186,6 +1190,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                                 }
                             }
                             viewModel.isHomeDataLoaded = true
+                            viewModel.currentPage = it.data.payload.pagination?.page ?: viewModel.currentPage
                             isLoadingMore = false
                             if (RTVariable.ISHOMECLICKED) {
                                 RTVariable.ISHOMECLICKED = false
@@ -1203,11 +1208,13 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             }
                         } else {
                             //Toast.makeText(requireContext(), it.data.message, Toast.LENGTH_SHORT).show()
-                            isLoadingMore = false  // ← Reset on error too
+                            isLoadingMore = false
+                            if (viewModel.currentPage > 1) viewModel.currentPage--
                             binding.progressBar.visibility = View.GONE
                         }
                     } else {
                         isLoadingMore = false
+                        if (viewModel.currentPage > 1) viewModel.currentPage--
                         binding.progressBar.visibility = View.GONE
                     }
                 }
@@ -1220,6 +1227,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
                 Status.ERROR -> {
                     isLoadingMore = false
+                    if (viewModel.currentPage > 1) viewModel.currentPage--
                     postAdapter.showLoadingFooter(false)
                     binding.progressBar.visibility = View.GONE
                 }
