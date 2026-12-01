@@ -1275,7 +1275,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             }
         }
 
-        viewModel.addStoryLiveData().observe(viewLifecycleOwner) {
+        addReelViewModel.getAddStoryLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
                     Log.e("TAG", "Add story success: ${Gson().toJson(it)}")
@@ -2278,21 +2278,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         assetType: String,
         uploadType: String = selectedBottomSheetType
     ) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val normalized = withContext(Dispatchers.IO) {
-                    BackendMediaConverter.normalize(requireContext(), imageFile, assetType == "V")
-                }
-                uploadImagePrepared(normalized, assetType, uploadType)
-            } catch (error: Exception) {
-                Log.e("HomeNewFragment", "Media conversion failed", error)
-                Toast.makeText(
-                    requireContext(),
-                    "Unsupported media: ${error.message ?: "conversion failed"}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
+        // The Activity-scoped upload ViewModel owns conversion and transfer.
+        uploadImagePrepared(imageFile, assetType, uploadType)
     }
 
     private fun uploadImagePrepared(
@@ -2300,124 +2287,26 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         assetType: String,
         uploadType: String
     ) {
-        val caption = RTVariable.HEADLINE_CAPTION
+        val caption = if (uploadType == "status") {
+            RTVariable.HEADLINE_CAPTION
+        } else {
+            RTVariable.HEADLINE_CAPTION
+        }
         RTVariable.HEADLINE_CAPTION = ""
-        val authToken = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(), LOGIN_DATA
-        )?.payload?.authToken
+        )?.payload?.authToken.orEmpty()
 
-        fun proceedUpload(thumbnailUrl: String?, coverFile: File) {
-            if (uploadType != "status") showProgressPercentage(true)
-            UploaderFactory.create(requireContext()).upload(
-                file = imageFile,
-                assetType = assetType,
-                uploadType = uploadType,
-                onProgress = { pct ->
-                    activity?.runOnUiThread {
-                        if (uploadType == "status") {
-                            storiesHeaderAdapter.updateUploadProgress(pct)
-                        } else {
-                            progressPercentageDialog?.uploadPercentageChange(pct)
-                        }
-                    }
-                },
-                onSuccess = { mediaUrl ->
-                    activity?.runOnUiThread {
-                        if (uploadType == "status") {
-                            storiesHeaderAdapter.updateUploadProgress(100)
-                        } else {
-                            showProgressPercentage(false)
-                        }
-                        if (assetType == "V" && !thumbnailUrl.isNullOrEmpty()) {
-                            com.app.hihlo.utils.CoverPhotoCache.saveCover(
-                                requireContext(),
-                                mediaUrl,
-                                thumbnailUrl
-                            )
-                        }
-                        val postRequest = AddPostRequest(
-                            assetUrl = mediaUrl,
-                            assetType = assetType,
-                            caption = caption,
-                            postHeightSize = 1,
-                            thumbnail = thumbnailUrl
-                        ).apply {
-                            setAllThumbnailFields(thumbnailUrl)
-                        }
-
-                        Log.e(
-                            "Upload>>",
-                            "name=${imageFile.name} mime=${MultipartUtils.getMimeType(imageFile)}" +
-                                    " size=${imageFile.length()}"
-                        )
-                        when (uploadType) {
-                            "reel" -> uploadReel(listOf(imageFile), caption, coverFile)
-                            "post" -> uploadPost(listOf(imageFile), caption, coverFile)
-                            else -> uploadStory(listOf(imageFile), caption)
-                        }
-                    }
-                },
-                onError = { ex ->
-                    activity?.runOnUiThread {
-                        if (uploadType == "status") {
-                            storiesHeaderAdapter.updateUploadProgress(null)
-                        } else {
-                            showProgressPercentage(false)
-                        }
-                        Log.e("HomeNewFragment", "Upload error", ex)
-                        Toast.makeText(
-                            requireContext(),
-                            "Upload failed: ${ex.message}",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            )
-        }
-
-        // Video: thumbnail as before. Image: thumbnail only for reel / post (not story).
-        val needsImageThumb = assetType == "I" && (uploadType == "reel" || uploadType == "post")
-        if (assetType == "V" || needsImageThumb) {
-            val coverFile = if (assetType == "I") {
-                // Image: build a small JPEG thumbnail from the image itself
-                ImageThumbnailUtils.createImageThumbnail(requireContext(), imageFile)
-            } else {
-                // Video: unchanged (user-picked cover, else frame extracted from video)
-                val coverPath = RTVariable.COVER_PHOTO_PATH
-                if (coverPath.isNotEmpty() && File(coverPath).exists()) {
-                    File(coverPath)
-                } else {
-                    MediaUtils.extractVideoThumbnail(requireContext(), imageFile)
-                }
-            }
-
-            if (coverFile != null && coverFile.exists()) {
-                val savedCoverPath = coverFile.absolutePath
-                if (uploadType != "status") showProgressPercentage(true)
-                UploaderFactory.create(requireContext()).upload(
-                    file = coverFile,
-                    assetType = "I",
-                    uploadType = uploadType,
-                    onProgress = {},
-                    onSuccess = { thumbUrl ->
-                        RTVariable.COVER_PHOTO_PATH = ""
-                        com.app.hihlo.utils.CoverPhotoCache.saveCover(
-                            requireContext(),
-                            imageFile.absolutePath,
-                            thumbUrl,
-                            savedCoverPath
-                        )
-                        proceedUpload(thumbUrl, coverFile)
-                    },
-                    onError = {
-                        proceedUpload(null, File(""))
-                    }
-                )
-                return
-            }
-        }
-
-        proceedUpload(null, File(""))
+        addReelViewModel.enqueueBackgroundUpload(
+            context = requireContext().applicationContext,
+            token = token,
+            uploadType = uploadType,
+            assetType = assetType,
+            caption = caption,
+            mediaFiles = listOf(imageFile),
+            thumbnailFile = null,
+            postHeightSize = 1
+        )
     }
 
     // uploadStory(listOf(imageFile), caption)
