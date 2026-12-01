@@ -5,8 +5,6 @@ import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.app.hihlo.model.add_post.request.AddPostRequest
 import com.app.hihlo.model.add_story_model.AddStoryResponse
 import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.network_call.repository.ApiRepository
