@@ -2315,51 +2315,49 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         )
     }
 
-    // uploadStory(listOf(imageFile), caption)
     private fun uploadStory(mediaFiles: List<File>, caption: String) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-        viewModel.hitAddStoryDataApiMultiPart(
-            token = authToken,
-            assetType = assetType,
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(), LOGIN_DATA
+        )?.payload?.authToken.orEmpty()
+        addReelViewModel.enqueueBackgroundUpload(
+            context = requireContext().applicationContext,
+            token = token,
+            uploadType = "status",
+            assetType = MultipartUtils.resolveAssetType(mediaFiles),
             caption = caption,
             mediaFiles = mediaFiles
         )
-
     }
 
-    //uploadReel(listOf(imageFile), caption)
     private fun uploadReel(mediaFiles: List<File>, caption: String, thumbnail: File) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-        addReelViewModel.hitAddReelApiMultipart(
-            token = authToken,
-            assetType = assetType,
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(), LOGIN_DATA
+        )?.payload?.authToken.orEmpty()
+        addReelViewModel.enqueueBackgroundUpload(
+            context = requireContext().applicationContext,
+            token = token,
+            uploadType = "reel",
+            assetType = MultipartUtils.resolveAssetType(mediaFiles),
             caption = caption,
-            thumbnail = thumbnail,
-            mediaFiles = mediaFiles
+            mediaFiles = mediaFiles,
+            thumbnailFile = thumbnail.takeIf { it.exists() && it.length() > 0L }
         )
-
     }
 
     private fun uploadPost(mediaFiles: List<File>, caption: String, thumbnail: File = File("")) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-
-        addReelViewModel.hitAddPostApiMultipart(
-            token = authToken,
-            assetType = assetType,
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(), LOGIN_DATA
+        )?.payload?.authToken.orEmpty()
+        addReelViewModel.enqueueBackgroundUpload(
+            context = requireContext().applicationContext,
+            token = token,
+            uploadType = "post",
+            assetType = MultipartUtils.resolveAssetType(mediaFiles),
             caption = caption,
-            postHeightSize = UserPreference.selectedCropRatio,
-            thumbnailUrl = thumbnail,
-            mediaFiles = mediaFiles
+            mediaFiles = mediaFiles,
+            thumbnailFile = thumbnail.takeIf { it.exists() && it.length() > 0L },
+            postHeightSize = UserPreference.selectedCropRatio
         )
     }
+}
 }
