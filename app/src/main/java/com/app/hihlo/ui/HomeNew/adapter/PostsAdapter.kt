@@ -177,16 +177,22 @@ class PostsAdapter(
         storiesList.clear()
         my_storiesList.addAll(my_story)
         storiesList.addAll(stories_List)
-        differ.submitList(newPosts.toList())
-        prebufferFirstVideo(newPosts)
+        val uniquePosts = newPosts.distinctBy { it.id }
+        differ.submitList(uniquePosts)
+        prebufferFirstVideo(uniquePosts)
     }
 
     fun addPosts(morePosts: List<Post>, my_story: List<MyStory>, stories_List: List<Story>) {
         isLoadingFooter = false
-        val merged = differ.currentList.toMutableList().apply { addAll(morePosts) }
+        val existingIds = differ.currentList.mapNotNull { it.id }.toHashSet()
+        val uniqueMorePosts = morePosts.filter { post ->
+            post.id == null || existingIds.add(post.id)
+        }
+        val merged = differ.currentList.toMutableList().apply { addAll(uniqueMorePosts) }
         my_storiesList.addAll(my_story)
         storiesList.addAll(stories_List)
         differ.submitList(merged)
+        prebufferFirstVideo(uniqueMorePosts)
     }
 
     fun updateStories(newStories: List<Story>) {
