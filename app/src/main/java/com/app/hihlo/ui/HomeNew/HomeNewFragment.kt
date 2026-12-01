@@ -2360,4 +2360,3 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         )
     }
 }
-}
