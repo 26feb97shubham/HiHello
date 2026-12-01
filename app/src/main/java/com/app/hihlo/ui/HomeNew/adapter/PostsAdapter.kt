@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.AsyncListDiffer
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
+import com.app.hihlo.ui.HomeNew.CustomRefreshHeader
 import com.app.hihlo.databinding.AdapterNewUserPostBinding
 import com.app.hihlo.model.home.response.MyStory
 import com.app.hihlo.model.home.response.Post
@@ -254,14 +255,16 @@ class PostsAdapter(
             val frame = android.widget.FrameLayout(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    (220f * density).toInt()
+                    (64f * density).toInt()
                 )
             }
-            val spinner = FooterSpinnerView(parent.context).apply {
-                val size = (96f * density).toInt()
+            val spinner = CustomRefreshHeader(parent.context).apply {
                 layoutParams = android.widget.FrameLayout.LayoutParams(
-                    size, size, android.view.Gravity.CENTER
+                    (48f * density).toInt(),
+                    (48f * density).toInt(),
+                    android.view.Gravity.CENTER
                 )
+                startFooterLoading()
             }
             frame.addView(spinner)
             LoadingViewHolder(frame)
@@ -270,40 +273,6 @@ class PostsAdapter(
                 LayoutInflater.from(parent.context), parent, false
             )
             PostViewHolder(binding)
-        }
-    }
-    class FooterSpinnerView(context: Context) : View(context) {
-        private val strokePx = 4f * resources.displayMetrics.density
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = strokePx
-            strokeCap = Paint.Cap.ROUND
-            color = context.getColor(R.color.white_DADADA)
-        }
-        private val oval = android.graphics.RectF()
-        private val animator = android.animation.ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 900
-            repeatCount = android.animation.ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { rotation = it.animatedValue as Float }
-        }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val stroke = minOf(width, height) / 28f
-            paint.strokeWidth = stroke
-            val inset = stroke / 2f
-            oval.set(inset, inset, width - inset, height - inset)
-            canvas.drawArc(oval, 0f, 270f, false, paint)
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            animator.start()
-        }
-
-        override fun onDetachedFromWindow() {
-            animator.cancel()
-            super.onDetachedFromWindow()
         }
     }
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
