@@ -86,7 +86,31 @@ class FeedCarouselAdapter(
         )
         imageView.isClickable = true
         imageView.isFocusable = true
-        imageView.setOnTouchListener { _, event ->
+        var downX = 0f
+        var downY = 0f
+        val touchSlop = android.view.ViewConfiguration.get(parent.context).scaledTouchSlop
+        imageView.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(event.x - downX)
+                    val dy = kotlin.math.abs(event.y - downY)
+                    if (dx > touchSlop && dx > dy) {
+                        // Keep horizontal image paging inside ViewPager2; let the
+                        // vertical feed receive genuine up/down gestures.
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    } else if (dy > touchSlop && dy > dx) {
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+            }
             gestureDetector.onTouchEvent(event)
         }
 
