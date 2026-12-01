@@ -18,6 +18,7 @@ import androidx.core.view.isVisible
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
 import com.app.hihlo.databinding.NewStoryItemBinding
@@ -44,6 +45,8 @@ class NewStoryPagerAdapter(
     private var seekBarDuration = 6000L
     private var isSeekBarRunning = false
     private var currentVisibleHolder: StoryViewHolder? = null
+    private var storyPreloader: ExoPlayer? = null
+    private var preloadingStoryUrl: String? = null
 
     private var lastWindowInsets: WindowInsetsCompat? = null
 
@@ -295,8 +298,73 @@ class NewStoryPagerAdapter(
                     ?: story.asset_url.orEmpty()
                 setupPlayer(playbackUrl, binding)
             }
-
         }
+
+        // Warm the next story while the current one is visible.
+        preloadNextStoryChunks(position + 1)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun preloadNextStoryChunks(position: Int) {
+        val nextStory = stories.getOrNull(position)
+        val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
+            ?.let { it.playback_url?.takeIf { url -> url.isNotBlank() } ?: it.asset_url }
+            ?.takeIf { it.isNotBlank() }
+        if (nextUrl == null) {
+            releaseStoryPreloader()
+            return
+        }
+
+        val validUrl = if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
+            nextUrl
+        } else {
+            "https://$nextUrl"
+        }
+        if (preloadingStoryUrl == validUrl) return
+        releaseStoryPreloader()
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1_000, 2_500, 250, 500)
+            .build()
+        val player = ExoPlayer.Builder(context.applicationContext)
+            .setLoadControl(loadControl)
+            .build()
+        storyPreloader = player
+        preloadingStoryUrl = validUrl
+
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == androidx.media3.common.Player.STATE_READY && storyPreloader === player) {
+                    releaseStoryPreloader()
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                Log.w("StoryPreload", "Next story warm-up failed: ${error.message}")
+                if (storyPreloader === player) releaseStoryPreloader()
+            }
+        })
+
+        try {
+            val cacheFactory = VideoCacheManager.buildCacheDataSource(context.applicationContext)
+            player.setMediaSource(VideoStreamingSourceFactory.create(validUrl, cacheFactory))
+            player.prepare()
+            player.playWhenReady = false
+        } catch (error: Exception) {
+            Log.w("StoryPreload", "Unable to warm next story: ${error.message}")
+            releaseStoryPreloader()
+        }
+    }
+
+    private fun releaseStoryPreloader() {
+        val player = storyPreloader
+        storyPreloader = null
+        preloadingStoryUrl = null
+        player?.release()
+    }
+
+    fun releasePreloader() {
+        releaseStoryPreloader()
     }
 
     fun stopSeekBar() {
@@ -362,6 +430,7 @@ class NewStoryPagerAdapter(
         sharedPlayer.clearMediaItems()
         sharedPlayer.seekTo(0)
 
+        if (preloadingStoryUrl == videoUrl) releaseStoryPreloader()
         val cacheFactory = VideoCacheManager.buildCacheDataSource(context)
         val mediaSource = VideoStreamingSourceFactory.create(
             url = videoUrl,
