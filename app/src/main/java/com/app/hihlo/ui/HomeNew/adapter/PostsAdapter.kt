@@ -31,6 +31,7 @@ import com.app.hihlo.model.home.response.Story
 import com.app.hihlo.ui.signUpToHome.LoginResponse
 import com.app.hihlo.preferences.LOGIN_DATA
 import com.app.hihlo.preferences.Preferences
+import com.app.hihlo.utils.UserDataManager
 import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.TimeUtils
 import com.app.hihlo.utils.createPinkProgressDrawable
@@ -342,6 +343,7 @@ class PostsAdapter(
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         appContext = recyclerView.context.applicationContext
+        isVideoMuted = UserDataManager.isHomeVideoMute(recyclerView.context)
         recyclerView.setItemViewCacheSize(4)
         FeedPlayer.warmUp(recyclerView.context)
     }
@@ -468,6 +470,7 @@ class PostsAdapter(
 
             binding.videoMuteButton.setOnClickListener {
                 isVideoMuted = !isVideoMuted
+                appContext?.let { UserDataManager.setHomeVideoMute(it, isVideoMuted) }
                 FeedPlayer.peek()?.volume = if (isVideoMuted) 0f else 1f
                 val rv = binding.root.parent as? RecyclerView ?: return@setOnClickListener
                 for (i in 0 until rv.childCount) {
@@ -600,16 +603,18 @@ class PostsAdapter(
         fun pauseVideo() {
             if (FeedPlayer.owner !== this) return
             FeedPlayer.peek()?.let { p ->
-                activePostId?.let { videoPositions[it] = p.currentPosition }
+                activePostId?.let { videoPositions[it] = 0L }
                 p.pause()
+                p.seekTo(0L)
             }
         }
 
         fun giveUpPlayer(restoreThumb: Boolean = true) {
             if (FeedPlayer.owner !== this) return
             FeedPlayer.peek()?.let { p ->
-                activePostId?.let { videoPositions[it] = p.currentPosition }
+                activePostId?.let { videoPositions[it] = 0L }
                 p.pause()
+                p.seekTo(0L)
                 p.removeListener(playerListener)
             }
             binding.postVideo.player = null
