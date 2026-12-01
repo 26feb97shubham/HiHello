@@ -106,11 +106,6 @@ class PostsAdapter(
         setHasStableIds(true)
     }
 
-    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
-        super.onAttachedToRecyclerView(recyclerView)
-        appContext = recyclerView.context.applicationContext
-    }
-
     private var isLoadingFooter = false
 
     fun showLoadingFooter(show: Boolean) {
