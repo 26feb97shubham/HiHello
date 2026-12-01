@@ -46,6 +46,19 @@ class StatusAdapter(
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
+        val uploadDimOverlay = View(binding.root.context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0x77000000)
+            }
+            isVisible = false
+            isClickable = false
+            isFocusable = false
+        }
         val uploadPercentLabel = TextView(binding.root.context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -63,6 +76,9 @@ class StatusAdapter(
         }
 
         init {
+            // The dim layer sits directly over the avatar; the progress ring and
+            // percentage are drawn above it, centered on the profile picture.
+            binding.storyUploadRingContainer.addView(uploadDimOverlay)
             binding.storyUploadRingContainer.addView(storyUploadRing)
             binding.storyUploadRingContainer.addView(uploadPercentLabel)
         }
@@ -97,8 +113,11 @@ class StatusAdapter(
             holder.binding.storyUploadRingContainer.isVisible = isUploading
             if (isUploading) holder.storyUploadRing.setProgress(uploadProgress ?: 0)
             holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
+            holder.uploadDimOverlay.isVisible = isUploading
             holder.uploadPercentLabel.isVisible = isUploading
             holder.uploadPercentLabel.text = "${uploadProgress ?: 0}%"
+            holder.uploadPercentLabel.contentDescription =
+                if (isUploading) "Uploading ${uploadProgress ?: 0} percent" else null
             holder.binding.uploadIcon.isVisible = !isUploading
             holder.binding.uploadLayout.isEnabled = !isUploading
             holder.binding.uploadLayout.alpha = if (isUploading) 0.85f else 1f
@@ -109,11 +128,17 @@ class StatusAdapter(
 
             holder.binding.name.visibility = View.INVISIBLE
 
-            holder.binding.myStoryImageView.alpha = if (isUploading) 0.78f else 1f
+            holder.binding.myStoryImageView.alpha = if (isUploading) 0.72f else 1f
+            // Native GPU blur on Android 12+; the circular dim overlay above the
+            // image keeps the upload state visually clear on Android 10/11 too.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 holder.binding.myStoryImageView.setRenderEffect(
-                    if (isUploading) RenderEffect.createBlurEffect(5.5f, 5.5f, Shader.TileMode.CLAMP) else null
+                    if (isUploading) RenderEffect.createBlurEffect(
+                        7f, 7f, Shader.TileMode.CLAMP
+                    ) else null
                 )
+            } else {
+                holder.binding.myStoryImageView.setRenderEffect(null)
             }
 
             Glide.with(holder.binding.root.context)
@@ -272,7 +297,8 @@ class StatusAdapter(
             "updateStories size = ${storiesList.size}"
         )
 
-        uploadProgress = null
+        // Keep the active upload indicator visible when the stories API refreshes
+        // and replaces the list while an upload is still running.
         list.clear()
         list.addAll(storiesList)
 
