@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
@@ -44,6 +46,7 @@ object BackgroundVideoRenderer {
         sourceViewWidth: Int,
         sourceViewHeight: Int,
         colorMatrix: FloatArray?,
+        onProgress: (Int) -> Unit = {},
         onComplete: (File) -> Unit,
         onError: (Throwable) -> Unit
     ) {
@@ -96,8 +99,24 @@ object BackgroundVideoRenderer {
                 .build()
             val transformer = Transformer.Builder(context.applicationContext).build()
             activeTransformer = transformer
+            val progressHolder = Transformer.ProgressHolder()
+            val progressHandler = Handler(Looper.getMainLooper())
+            val progressPoller = object : Runnable {
+                override fun run() {
+                    if (activeTransformer !== transformer) return
+                    val state = transformer.getProgress(progressHolder)
+                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        onProgress(progressHolder.progress.coerceIn(0, 100))
+                    }
+                    if (state != Transformer.PROGRESS_STATE_UNAVAILABLE) {
+                        progressHandler.postDelayed(this, 250L)
+                    }
+                }
+            }
             transformer.addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    progressHandler.removeCallbacks(progressPoller)
+                    onProgress(100)
                     activeTransformer = null
                     if (output.exists() && output.length() > 0L) onComplete(output)
                     else onError(IllegalStateException("Video export completed without an output file"))
@@ -108,12 +127,14 @@ object BackgroundVideoRenderer {
                     exportResult: ExportResult,
                     exportException: ExportException
                 ) {
+                    progressHandler.removeCallbacks(progressPoller)
                     activeTransformer = null
                     if (output.exists()) output.delete()
                     onError(exportException)
                 }
             })
             transformer.start(editedItem, output.absolutePath)
+            progressHandler.post(progressPoller)
         } catch (error: Throwable) {
             activeTransformer = null
             if (output.exists()) output.delete()
