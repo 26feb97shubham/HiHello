@@ -438,6 +438,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     }
 
     private fun refreshReels() {
+        reelPosition = "0"
         currentPage = 1
         currentReelsList.clear()
         if (::adapter.isInitialized) {
