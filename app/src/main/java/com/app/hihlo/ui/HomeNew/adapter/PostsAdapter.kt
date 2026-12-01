@@ -1079,22 +1079,26 @@ object FeedPlayer {
         url: String,
         startPositionMs: Long
     ): androidx.media3.exoplayer.ExoPlayer {
-        synchronized(this) {
-            pagePrefetchGeneration++
-            pagePrefetchListener?.let { listener ->
-                pagePrefetchSlot?.player?.removeListener(listener)
-            }
-            pagePrefetchListener = null
-            pagePrefetchSlot = null
-            pagePrefetchQueue.clear()
-        }
         val list = ensureSlots(context)
         val slot = list.firstOrNull { it.url == url }
             ?: list.firstOrNull { it !== active }
             ?: list[0]
+        synchronized(this) {
+            // If the user starts the video currently being prefetched, preserve its
+            // cached bytes and release only that prefetch listener. Continue warming
+            // the remaining page videos on the now-inactive player slot.
+            if (pagePrefetchSlot === slot) {
+                pagePrefetchListener?.let { listener -> slot.player.removeListener(listener) }
+                pagePrefetchListener = null
+                pagePrefetchSlot = null
+            }
+        }
         slot.player.repeatMode = Player.REPEAT_MODE_ONE
         if (slot.url != url) load(slot, url, startPositionMs)
         active = slot
+        if (pagePrefetchQueue.isNotEmpty()) {
+            prefetchNextPageVideo(context.applicationContext, pagePrefetchGeneration)
+        }
         return slot.player
     }
 
