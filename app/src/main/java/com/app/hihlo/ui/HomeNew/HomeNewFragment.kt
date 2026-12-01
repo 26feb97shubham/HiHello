@@ -1181,12 +1181,18 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                                 )
                             } else {
                                 if (newPosts.isNotEmpty()) {
-                                    viewModel.postsCache.addAll(newPosts)
-                                    postAdapter.addPosts(
-                                        newPosts.toMutableList(),
-                                        listOf(viewModel.myStory ?: MyStory()),
-                                        viewModel.stories
-                                    )
+                                    val knownIds = viewModel.postsCache.mapNotNull { it.id }.toHashSet()
+                                    val uniqueNewPosts = newPosts.filter { post ->
+                                        post.id == null || knownIds.add(post.id)
+                                    }
+                                    if (uniqueNewPosts.isNotEmpty()) {
+                                        viewModel.postsCache.addAll(uniqueNewPosts)
+                                        postAdapter.addPosts(
+                                            uniqueNewPosts,
+                                            listOf(viewModel.myStory ?: MyStory()),
+                                            viewModel.stories
+                                        )
+                                    }
                                 }
                             }
                             viewModel.isHomeDataLoaded = true
