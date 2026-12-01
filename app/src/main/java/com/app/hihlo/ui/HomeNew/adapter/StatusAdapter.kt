@@ -137,8 +137,6 @@ class StatusAdapter(
                         7f, 7f, Shader.TileMode.CLAMP
                     ) else null
                 )
-            } else {
-                holder.binding.myStoryImageView.setRenderEffect(null)
             }
 
             Glide.with(holder.binding.root.context)
