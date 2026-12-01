@@ -5,6 +5,9 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.ForwardingSink
+import okio.buffer
 import java.io.File
 
 /**
@@ -90,12 +93,29 @@ object MultipartUtils {
             ?: "application/octet-stream"
     }
 
-    fun mediaPart(file: File, fieldName: String = "media"): MultipartBody.Part {
+    fun mediaPart(file: File, fieldName: String = "media", onProgress: ((Long, Long) -> Unit)? = null): MultipartBody.Part {
         require(file.exists() && file.isFile && file.length() > 0L) {
             "Selected media file is missing or empty: ${file.name}"
         }
         val mimeType = getMimeType(file)
-        val body = file.asRequestBody(mimeType.toMediaTypeOrNull())
+        val baseBody = file.asRequestBody(mimeType.toMediaTypeOrNull())
+        val body = if (onProgress == null) baseBody else object : RequestBody() {
+            override fun contentType() = baseBody.contentType()
+            override fun contentLength() = baseBody.contentLength()
+            override fun writeTo(sink: BufferedSink) {
+                var written = 0L
+                val forwarding = object : ForwardingSink(sink) {
+                    override fun write(source: okio.Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount
+                        onProgress(written, contentLength().coerceAtLeast(1L))
+                    }
+                }
+                val bufferedSink = forwarding.buffer()
+                baseBody.writeTo(bufferedSink)
+                bufferedSink.flush()
+            }
+        }
         return MultipartBody.Part.createFormData(fieldName, file.name, body)
     }
 
