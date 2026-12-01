@@ -487,7 +487,7 @@ class ReelAdapter(
                 // thumbnail or a previously generated local cover; keep a placeholder
                 // if neither exists.
                 val loadVideoFrameThumbnail = {
-                    reelImageView.setImageResource(R.drawable.video_placeholder)
+                    reelImageView.setImageResource(R.drawable.placeholder_image)
                 }
 
                 val serverThumb = reel.thumbnail?.trim()
