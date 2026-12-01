@@ -70,8 +70,13 @@ class CreatorStudioActivity : AppCompatActivity() {
         mediaUri = uri.toUri()
         mediaType = intent.getStringExtra(EXTRA_TYPE) ?: "I"
         mode = intent.getStringExtra(EXTRA_MODE) ?: "post"
+        caption = intent.getStringExtra(EXTRA_CAPTION).orEmpty()
+        sticker = intent.getStringExtra(EXTRA_STICKER).orEmpty()
+        filterName = intent.getStringExtra(EXTRA_FILTER) ?: "Original"
+        musicUri = intent.getStringExtra(EXTRA_MUSIC)?.takeIf { it.isNotBlank() }?.toUri()
         buildUi()
         showPreview()
+        if (intent.getBooleanExtra(EXTRA_AUTO_DRAFTS, false)) showDrafts()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -339,6 +344,7 @@ class CreatorStudioActivity : AppCompatActivity() {
         const val EXTRA_STICKER = "creator_sticker"
         const val EXTRA_FILTER = "creator_filter"
         const val EXTRA_MUSIC = "creator_music"
+        const val EXTRA_AUTO_DRAFTS = "creator_auto_drafts"
         private const val KEY_DRAFTS = "saved_drafts"
     }
 }
