@@ -2632,6 +2632,7 @@ class AddReelFragment : Fragment() {
                         )
                     }
                 }
+                viewModel.updateHomeUploadProgress(0)
                 uploadImageToS3ForMultiPrepared(normalizedFiles)
             } catch (error: Exception) {
                 Log.e("AddReelFragment", "Multi-media conversion failed", error)
@@ -2857,6 +2858,7 @@ class AddReelFragment : Fragment() {
         }
 
         fun proceedUpload(thumbnailUrl: String?, coverFile: File) {
+            viewModel.updateHomeUploadProgress(0)
             showProgressPercentage(true)
             UploaderFactory.create(requireContext()).upload(
                 file = imageFile,
