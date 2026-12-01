@@ -482,57 +482,12 @@ class ReelAdapter(
                 reelImageView.isVisible = true
                 reelImageView.alpha = 1f
 
+                // Do not decode a frame from playback_url while RecyclerView binds.
+                // That forces a network read/decode during scrolling. Prefer a server
+                // thumbnail or a previously generated local cover; keep a placeholder
+                // if neither exists.
                 val loadVideoFrameThumbnail = {
-                    Glide.with(itemView.context)
-                        .asBitmap()
-                        //.load(reel.assetUrl)
-                        .load(reel.playback_url)
-                        .apply(
-                            RequestOptions()
-                                .frame(1_000_000)
-                                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                        )
-                        .listener(object : com.bumptech.glide.request.RequestListener<Bitmap> {
-                            override fun onLoadFailed(
-                                e: com.bumptech.glide.load.engine.GlideException?,
-                                model: Any?,
-                                target: com.bumptech.glide.request.target.Target<Bitmap>,
-                                isFirstResource: Boolean
-                            ): Boolean {
-                                // Fallback to frame 0 if video is shorter than 1s
-                                itemView.post {
-                                    Glide.with(itemView.context)
-                                        .asBitmap()
-                                        //.load(reel.assetUrl)
-                                        .load(reel.playback_url)
-                                        .apply(
-                                            RequestOptions()
-                                                .frame(0)
-                                                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                                        )
-                                        .listener(object : com.bumptech.glide.request.RequestListener<Bitmap> {
-                                            override fun onLoadFailed(e2: com.bumptech.glide.load.engine.GlideException?, m2: Any?, t2: com.bumptech.glide.request.target.Target<Bitmap>, f2: Boolean): Boolean = false
-                                            override fun onResourceReady(res: Bitmap, m2: Any, t2: com.bumptech.glide.request.target.Target<Bitmap>?, d2: com.bumptech.glide.load.DataSource, f2: Boolean): Boolean {
-                                                applyFixedWidth(reelImageView)
-                                                return false
-                                            }
-                                        })
-                                        .into(reelImageView)
-                                }
-                                return false
-                            }
-                            override fun onResourceReady(
-                                resource: Bitmap,
-                                model: Any,
-                                target: com.bumptech.glide.request.target.Target<Bitmap>?,
-                                dataSource: com.bumptech.glide.load.DataSource,
-                                isFirstResource: Boolean
-                            ): Boolean {
-                                applyFixedWidth(reelImageView)
-                                return false
-                            }
-                        })
-                        .into(reelImageView)
+                    reelImageView.setImageResource(R.drawable.video_placeholder)
                 }
 
                 val serverThumb = reel.thumbnail?.trim()
