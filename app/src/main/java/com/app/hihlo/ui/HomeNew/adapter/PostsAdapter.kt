@@ -979,7 +979,6 @@ object FeedPlayer {
     private class Slot(val player: androidx.media3.exoplayer.ExoPlayer) {
         var url: String? = null
     }
-    private var hlsFactory: androidx.media3.exoplayer.hls.HlsMediaSource.Factory? = null
     private var cacheFactory: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
     @Volatile private var slots: List<Slot>? = null
     private var active: Slot? = null
@@ -1024,9 +1023,6 @@ object FeedPlayer {
             .build()
 
         // Skip downloading every variant's playlist before starting
-        hlsFactory = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSourceFactory)
-            .setAllowChunklessPreparation(true)
-
         val created = List(2) {
             val player = androidx.media3.exoplayer.ExoPlayer.Builder(app)
                 .setBandwidthMeter(bandwidthMeter)
@@ -1053,25 +1049,14 @@ object FeedPlayer {
     }
 
     private fun load(slot: Slot, url: String, startPositionMs: Long) {
-        val isHls = url.substringBefore('?').substringBefore('#')
-            .endsWith(".m3u8", ignoreCase = true)
-        val item = androidx.media3.common.MediaItem.Builder()
-            .setUri(url)
-            .apply {
-                // Explicit MIME type keeps HLS working when the CDN appends query parameters
-                // or does not return a useful Content-Type header.
-                if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-            }
-            .build()
-        val hls = hlsFactory
-        if (isHls && hls != null) {
-            // CacheDataSource is shared by the HLS playlist and every media segment.
-            // Media3 therefore fetches and buffers segments on demand instead of downloading
-            // the complete video as one MP4 file.
-            slot.player.setMediaSource(hls.createMediaSource(item), startPositionMs)
-        } else {
-            slot.player.setMediaItem(item, startPositionMs) // progressive MP4 fallback
-        }
+        // HLS fetches media segments on demand. MP4 uses progressive reads and
+        // byte-range requests whenever the S3/CDN origin supports them.
+        val source = com.app.hihlo.utils.VideoStreamingSourceFactory.create(
+            url = url,
+            dataSourceFactory = cacheFactory
+                ?: throw IllegalStateException("Video cache factory is not initialized")
+        )
+        slot.player.setMediaSource(source, startPositionMs)
         slot.player.prepare()
         slot.url = url
     }
