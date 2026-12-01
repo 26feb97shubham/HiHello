@@ -1261,28 +1261,24 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel.addStoryLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    storiesHeaderAdapter.updateUploadProgress(null)
                     Log.e("TAG", "Add story success: ${Gson().toJson(it)}")
-                    if (it.data?.status == 1) {
-                        if (it.data.code == 200) {
-                            val uploadedStoryCount = it.data.payload?.uploadedStoryCount
-                            storiesHeaderAdapter.updateUploadProgress(null)
-                            Toast.makeText(
-                                requireContext(),
-                                "Your Story Uploaded Successfully",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            hitServiceListApi(viewModel.currentPage, selectedGender)
-                        } else {
-                            Toast.makeText(
-                                requireContext(),
-                                "${it.data.message}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+                    if (it.data?.status == 1 && it.data.code == 200) {
+                        // Keep the completed ring visible briefly; the refreshed story list
+                        // replaces it with the normal live-story ring and enables viewing.
+                        storiesHeaderAdapter.updateUploadProgress(100)
+                        Toast.makeText(
+                            requireContext(),
+                            "Your Story Uploaded Successfully",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        hitServiceListApi(1, selectedGender)
                     } else {
-                        Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
-                            .show()
+                        storiesHeaderAdapter.updateUploadProgress(null)
+                        Toast.makeText(
+                            requireContext(),
+                            it.data?.message ?: "Story upload failed",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
 
@@ -1291,6 +1287,11 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 Status.ERROR -> {
                     storiesHeaderAdapter.updateUploadProgress(null)
                     Log.e("TAG", "Story Upload Failed: ${it.message}")
+                    Toast.makeText(
+                        requireContext(),
+                        "Story upload failed. Please try again.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
