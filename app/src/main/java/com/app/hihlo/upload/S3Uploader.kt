@@ -8,6 +8,7 @@ import com.amazonaws.mobileconnectors.s3.transferutility.TransferState
 import com.amazonaws.mobileconnectors.s3.transferutility.TransferUtility
 import com.amazonaws.services.s3.AmazonS3Client
 import java.io.File
+import java.util.UUID
 
 /**
  * AWS S3 upload backend — extracted from the original Fragment code.
@@ -35,7 +36,7 @@ class S3Uploader(
             .takeIf { it.isNotBlank() }
             ?.lowercase()
             ?: if (assetType == "V") "mp4" else "jpg"
-        val objectKey = "${System.currentTimeMillis()}.$extension"
+        val objectKey = "${System.currentTimeMillis()}_${UUID.randomUUID()}.$extension"
 
         val credentials  = BasicAWSCredentials(accessKey, secretKey)
         val clientConfig = com.amazonaws.ClientConfiguration().apply {
