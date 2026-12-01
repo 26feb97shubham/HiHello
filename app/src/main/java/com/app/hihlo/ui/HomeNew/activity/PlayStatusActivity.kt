@@ -1369,11 +1369,18 @@ class PlayStatusActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        // Stop both playback and progress timers while the Activity is not visible.
-        // Keep an explicit user pause intact when returning to the app.
-        if (!isPaused) {
+        // Stop playback and timers while the Activity is not visible.
+        // Guard the empty-story launch path before pauseStory() reads the current item.
+        if (!isPaused && ::userStoryList.isInitialized &&
+            currentUserIndex in userStoryList.indices &&
+            currentStoryIndex in userStoryList[currentUserIndex].stories.indices
+        ) {
             pausedByLifecycle = true
             pauseStory()
+        } else {
+            player?.pause()
+            handler.removeCallbacks(imageRunnable)
+            progressHandler.removeCallbacksAndMessages(null)
         }
         super.onPause()
     }
