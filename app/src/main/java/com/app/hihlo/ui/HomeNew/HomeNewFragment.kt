@@ -1275,6 +1275,10 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             Toast.LENGTH_SHORT
                         ).show()
                         hitServiceListApi(1, selectedGender)
+                        viewModel5.hitStatusDataApi(
+                            "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken,
+                            "0"
+                        )
                     } else {
                         storiesHeaderAdapter.updateUploadProgress(null)
                         Toast.makeText(
