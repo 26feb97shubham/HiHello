@@ -295,16 +295,6 @@ class PostsAdapter(
 
     class LoadingViewHolder(view: View, val spinner: CustomRefreshHeader) : RecyclerView.ViewHolder(view)
 
-    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
-        super.onViewAttachedToWindow(holder)
-        (holder as? LoadingViewHolder)?.spinner?.startFooterLoading()
-    }
-
-    override fun onViewDetachedFromWindow(holder: RecyclerView.ViewHolder) {
-        (holder as? LoadingViewHolder)?.spinner?.stopFooterLoading()
-        super.onViewDetachedFromWindow(holder)
-    }
-
     fun updateFollow(position: Int, isAlreadyFollowed: Int) {
         postsList[position].is_follow = isAlreadyFollowed
         notifyItemChanged(position)
@@ -332,6 +322,7 @@ class PostsAdapter(
 
     override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
         super.onViewAttachedToWindow(holder)
+        if (holder is LoadingViewHolder) holder.spinner.startFooterLoading()
         if (holder is PostViewHolder) {
             holder.applyMute()
             // Transient detach/reattach (layout pass, item animation, diff) — pick up where we left off
@@ -340,6 +331,7 @@ class PostsAdapter(
     }
 
     override fun onViewDetachedFromWindow(holder: RecyclerView.ViewHolder) {
+        if (holder is LoadingViewHolder) holder.spinner.stopFooterLoading()
         if (holder is PostViewHolder) holder.pauseVideo()
         super.onViewDetachedFromWindow(holder)
     }
