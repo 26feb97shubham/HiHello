@@ -462,6 +462,20 @@ class PlayStatusActivity : AppCompatActivity() {
         setupProgressBars()
         val story = getCurrentStory()
 
+        // Prefetch only the initial HLS segment for videos in this user's story
+        // page. Remaining segments are requested on demand during playback.
+        PostsAdapter.FeedPlayer.prebufferPage(
+            this,
+            user.stories.take(10).map { item ->
+                com.app.hihlo.model.home.response.Post(
+                    asset_type = item.asset_type,
+                    playback_url = item.playback_url,
+                    asset_url = item.asset_url
+                )
+            },
+            pageSize = minOf(10, user.stories.size)
+        )
+
         viewModel.hitSeenStoryDataApi(
             "Bearer " + (Preferences.getCustomModelPreference<LoginResponse>(
                 this, LOGIN_DATA
@@ -519,13 +533,45 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
-            player = ExoPlayer.Builder(this).build()
+            val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() } ?: story.asset_url
+            val playbackUrl = if (!playbackRawUrl.startsWith("http://") && !playbackRawUrl.startsWith("https://")) {
+                "https://$playbackRawUrl"
+            } else playbackRawUrl
+            val isHls = playbackUrl.substringBefore('?').substringBefore('#')
+                .endsWith(".m3u8", ignoreCase = true)
+            val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
+                .setInitialBitrateEstimate(1_500_000L)
+                .build()
+            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1_000, 6_000, 250, 750)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+            player = ExoPlayer.Builder(this)
+                .setBandwidthMeter(bandwidthMeter)
+                .setLoadControl(loadControl)
+                .build()
+            player?.trackSelectionParameters = player?.trackSelectionParameters
+                ?.buildUpon()
+                ?.setMaxVideoBitrate(2_500_000)
+                ?.build() ?: player!!.trackSelectionParameters
             binding.playerView.player = player
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-            val rawUrl = story.asset_url ?: ""
-            val validUrl = if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) "https://$rawUrl" else rawUrl
-            val mediaItem = MediaItem.fromUri(validUrl.toUri())
-            player?.setMediaItem(mediaItem)
+            val mediaItem = MediaItem.Builder()
+                .setUri(playbackUrl.toUri())
+                .apply {
+                    if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                }
+                .build()
+            val cacheFactory = com.app.hihlo.utils.VideoCacheManager.buildCacheDataSource(this)
+            val mediaSource = if (isHls) {
+                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(cacheFactory)
+                    .setAllowChunklessPreparation(true)
+                    .createMediaSource(mediaItem)
+            } else {
+                androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(cacheFactory)
+                    .createMediaSource(mediaItem)
+            }
+            player?.setMediaSource(mediaSource)
             player?.prepare()
 
             // Set solid black background for videos (no gradient)
