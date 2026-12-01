@@ -1105,6 +1105,7 @@ object FeedPlayer {
         val slot = list.firstOrNull { it.url == url }
             ?: list.firstOrNull { it !== active }
             ?: list[0]
+        slot.player.repeatMode = Player.REPEAT_MODE_ONE
         if (slot.url != url) load(slot, url, startPositionMs)
         active = slot
         return slot.player
