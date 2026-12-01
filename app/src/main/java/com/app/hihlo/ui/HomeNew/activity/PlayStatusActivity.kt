@@ -550,10 +550,10 @@ class PlayStatusActivity : AppCompatActivity() {
                 .setBandwidthMeter(bandwidthMeter)
                 .setLoadControl(loadControl)
                 .build()
-            player?.trackSelectionParameters = player?.trackSelectionParameters
-                ?.buildUpon()
-                ?.setMaxVideoBitrate(2_500_000)
-                ?.build() ?: player!!.trackSelectionParameters
+            player!!.trackSelectionParameters = player!!.trackSelectionParameters
+                .buildUpon()
+                .setMaxVideoBitrate(2_500_000)
+                .build()
             binding.playerView.player = player
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             val mediaItem = MediaItem.Builder()
