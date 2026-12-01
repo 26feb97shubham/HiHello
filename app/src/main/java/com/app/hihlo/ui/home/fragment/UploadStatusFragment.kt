@@ -8,6 +8,10 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import androidx.fragment.app.activityViewModels
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.core.net.toUri
 import com.app.hihlo.R
 import com.app.hihlo.base.BaseFragment
 import com.app.hihlo.databinding.FragmentUploadStatusBinding
@@ -29,6 +33,7 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
     }
 
     private val viewModel: AddReelViewModel by activityViewModels()
+    private var previewPlayer: ExoPlayer? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
@@ -107,13 +112,30 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
     }
 
     private fun setUI() {
-        binding.apply {
-            UserPreference.uploadStatusFile?.let { file ->
-                Glide.with(requireContext())
-                    .load(file)
-                    .into(selectedImageView)
+        val file = UserPreference.uploadStatusFile ?: return
+        val isVideo = MultipartUtils.isVideo(file)
+        binding.selectedImageView.visibility = if (isVideo) View.GONE else View.VISIBLE
+        binding.previewVideoView.visibility = if (isVideo) View.VISIBLE else View.GONE
+
+        if (isVideo) {
+            previewPlayer?.release()
+            previewPlayer = ExoPlayer.Builder(requireContext()).build().also { player ->
+                binding.previewVideoView.player = player
+                player.repeatMode = Player.REPEAT_MODE_ONE
+                player.setMediaItem(MediaItem.fromUri(file.toUri()))
+                player.prepare()
+                player.playWhenReady = false
             }
+        } else {
+            Glide.with(requireContext()).load(file).into(binding.selectedImageView)
         }
+    }
+
+    override fun onDestroyView() {
+        binding.previewVideoView.player = null
+        previewPlayer?.release()
+        previewPlayer = null
+        super.onDestroyView()
     }
 
     private fun onClick() {
