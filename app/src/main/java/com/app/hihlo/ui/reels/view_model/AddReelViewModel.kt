@@ -151,8 +151,11 @@ class AddReelViewModel : ViewModel() {
 
         MediaUploadProcessScope.scope.launch {
             try {
-                val normalizedFiles = files.map { file ->
-                    BackendMediaConverter.normalize(appContext, file, isVideo = MultipartUtils.isVideo(file))
+                updateHomeUploadProgress(8)
+                val normalizedFiles = files.mapIndexed { index, file ->
+                    val normalized = BackendMediaConverter.normalize(appContext, file, isVideo = MultipartUtils.isVideo(file))
+                    updateHomeUploadProgress(8 + ((index + 1) * 12 / files.size))
+                    normalized
                 }
                 val explicitThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
                 val selectedCover = if (uploadType != "status") {
@@ -167,9 +170,14 @@ class AddReelViewModel : ViewModel() {
                 val normalizedThumbnail = suppliedThumbnail ?: generatedThumbnail
                 val resolvedAssetType = MultipartUtils.resolveAssetType(normalizedFiles)
                 val repository = ApiRepository()
+                val progressCallback: (Long, Long) -> Unit = { written, total ->
+                    val percent = (written.coerceAtMost(total) * 78L / total.coerceAtLeast(1L)).toInt()
+                    updateHomeUploadProgress((20 + percent).coerceIn(20, 98))
+                }
+                updateHomeUploadProgress(20)
                 when (uploadType) {
                     "status" -> {
-                        val response = repository.addStoryApiMultiPart(token, resolvedAssetType, caption, normalizedFiles)
+                        val response = repository.addStoryApiMultiPart(token, resolvedAssetType, caption, normalizedFiles, progressCallback)
                         if (response.status == 1 && response.code == 200) {
                             RTVariable.IS_MEDIA_UPLOADED = true
                             updateHomeUploadProgress(100)
@@ -180,7 +188,7 @@ class AddReelViewModel : ViewModel() {
                         }
                     }
                     "reel" -> {
-                        val response = repository.addReelApiMultiPart(token, resolvedAssetType, caption, normalizedThumbnail ?: normalizedFiles.first(), normalizedFiles)
+                        val response = repository.addReelApiMultiPart(token, resolvedAssetType, caption, normalizedThumbnail ?: normalizedFiles.first(), normalizedFiles, progressCallback)
                         if (response.status == 1 && response.code == 200) {
                             RTVariable.IS_MEDIA_UPLOADED = true
                             updateHomeUploadProgress(100)
@@ -191,7 +199,7 @@ class AddReelViewModel : ViewModel() {
                         }
                     }
                     else -> {
-                        val response = repository.addPostApiMultiPart(token, resolvedAssetType, caption, postHeightSize, normalizedThumbnail ?: normalizedFiles.first(), normalizedFiles)
+                        val response = repository.addPostApiMultiPart(token, resolvedAssetType, caption, postHeightSize, normalizedThumbnail ?: normalizedFiles.first(), normalizedFiles, progressCallback)
                         if (response.status == 1 && response.code == 200) {
                             RTVariable.IS_MEDIA_UPLOADED = true
                             updateHomeUploadProgress(100)
