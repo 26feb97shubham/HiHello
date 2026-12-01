@@ -128,7 +128,12 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
             android.widget.Toast.makeText(requireContext(), "Selected story media is missing", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken.orEmpty()
+        val authToken = Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken.orEmpty()
+        if (authToken.isBlank()) {
+            android.widget.Toast.makeText(requireContext(), "Please login again to upload story", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val token = "Bearer $authToken"
         viewModel.enqueueBackgroundUpload(
             context = requireContext().applicationContext,
             token = token,
