@@ -332,12 +332,31 @@ class CreateCameraActivity : AppCompatActivity() {
                 return
             }
         }
-        setResult(RESULT_OK, Intent().apply {
-            putExtra(EXTRA_MEDIA_URI, localUri.toString())
-            putExtra(EXTRA_MODE, mode)
-            putExtra(EXTRA_MEDIA_TYPE, if (isVideo) "V" else "I")
-        })
-        finish()
+        // Every captured or gallery-selected asset enters the Creator Studio first.
+        startActivityForResult(Intent(this, CreatorStudioActivity::class.java).apply {
+            putExtra(CreatorStudioActivity.EXTRA_URI, localUri.toString())
+            putExtra(CreatorStudioActivity.EXTRA_MODE, mode)
+            putExtra(CreatorStudioActivity.EXTRA_TYPE, if (isVideo) "V" else "I")
+        }, STUDIO_REQUEST)
+    }
+
+    @Deprecated("Activity result compatibility with camera-to-editor flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != STUDIO_REQUEST) return
+        if (resultCode == RESULT_OK && data != null) {
+            val uri = data.getStringExtra(CreatorStudioActivity.EXTRA_URI) ?: return
+            setResult(RESULT_OK, Intent().apply {
+                putExtra(EXTRA_MEDIA_URI, uri)
+                putExtra(EXTRA_MODE, data.getStringExtra(CreatorStudioActivity.EXTRA_MODE) ?: selectedMode)
+                putExtra(EXTRA_MEDIA_TYPE, data.getStringExtra(CreatorStudioActivity.EXTRA_TYPE) ?: "I")
+                putExtra(CreatorStudioActivity.EXTRA_CAPTION, data.getStringExtra(CreatorStudioActivity.EXTRA_CAPTION))
+                putExtra(CreatorStudioActivity.EXTRA_STICKER, data.getStringExtra(CreatorStudioActivity.EXTRA_STICKER))
+                putExtra(CreatorStudioActivity.EXTRA_FILTER, data.getStringExtra(CreatorStudioActivity.EXTRA_FILTER))
+                putExtra(CreatorStudioActivity.EXTRA_MUSIC, data.getStringExtra(CreatorStudioActivity.EXTRA_MUSIC))
+            })
+            finish()
+        }
     }
 
     override fun onDestroy() {
@@ -350,6 +369,6 @@ class CreateCameraActivity : AppCompatActivity() {
         const val EXTRA_MEDIA_URI = "create_media_uri"
         const val EXTRA_MODE = "create_mode"
         const val EXTRA_MEDIA_TYPE = "create_media_type"
-        const val MODE_POST = "post"
+        private const val STUDIO_REQUEST = 9021\n        const val MODE_POST = "post"
     }
 }
