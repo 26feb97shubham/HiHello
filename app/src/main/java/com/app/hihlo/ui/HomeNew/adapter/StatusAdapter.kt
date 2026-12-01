@@ -67,7 +67,7 @@ class StatusAdapter(
             )
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 11.5f
+            textSize = 14f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setShadowLayer(3f, 0f, 1f, Color.BLACK)
             isVisible = false
