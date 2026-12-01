@@ -1535,14 +1535,18 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
                                 adapter.updateList(currentReelsList.toMutableList())
 
-                                // Play first reel
+                                // Restore the Reel index after returning to this screen.
                                 if (currentReelsList.isNotEmpty()) {
-                                    val firstReel = currentReelsList[0]
-                                    adapter.currentPlayingPosition = 0
+                                    val restoredPosition = reelPosition.toIntOrNull()
+                                        ?.coerceIn(0, currentReelsList.lastIndex)
+                                        ?: UserDataManager.getReelsPosition(requireContext())
+                                            .coerceIn(0, currentReelsList.lastIndex)
+                                    val restoredReel = currentReelsList[restoredPosition]
+                                    adapter.currentPlayingPosition = restoredPosition
                                     binding.viewPager.post {
-                                        binding.viewPager.setCurrentItem(0, false)
+                                        binding.viewPager.setCurrentItem(restoredPosition, false)
                                         val rv = binding.viewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView
-                                        val holder = rv?.findViewHolderForAdapterPosition(0) as? ReelAdapter.ReelViewHolder
+                                        val holder = rv?.findViewHolderForAdapterPosition(restoredPosition) as? ReelAdapter.ReelViewHolder
                                         if (holder != null) {
                                             holder.showThumbnail()
                                             holder.showLoader()
@@ -1556,12 +1560,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                             holder.updateProgress(0f)
                                             adapter.currentViewHolder = holder
                                         }
-                                        /*playVideo(
-                                            firstReel.assetUrl ?: "",
-                                            firstReel.lastPlaybackPosition ?: 0L
-                                        )*/
-                                        playVideo(firstReel.mediaUrl(),
-                                            firstReel.lastPlaybackPosition ?: 0L)//added later
+                                        restoredReel.lastPlaybackPosition = 0L
+                                        playVideo(restoredReel.mediaUrl(), 0L)
                                     }
                                 }
                             } else {
