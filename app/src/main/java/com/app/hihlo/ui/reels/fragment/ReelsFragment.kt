@@ -186,7 +186,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     private fun hitGetReelsApi(currentPage: Int) {
         RTVariable.REELS_CURRENT_PAGE = currentPage
         viewModel.commentPayloadCache = null
-        UserDataManager.setReelsPosition(requireContext(), 0)
         Log.e("PAGE", "PAGE>>> " + currentPage.toString())
         viewModel.hitGetReelsApi(
             "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
@@ -281,7 +280,9 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             viewPagerAdapter(mutableListOf())
             adapter.updateList(currentReelsList)
 
-            val initialPos = reelPosition.toIntOrNull()?.coerceIn(0, (currentReelsList.size - 1).coerceAtLeast(0)) ?: 0
+            val savedReelPosition = UserDataManager.getReelsPosition(requireContext())
+            val initialPos = (reelPosition.toIntOrNull() ?: savedReelPosition)
+                .coerceIn(0, (currentReelsList.size - 1).coerceAtLeast(0))
             binding.viewPager.setCurrentItem(initialPos, false)
             adapter.currentPlayingPosition = initialPos
 
@@ -932,6 +933,9 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 }
                 setOnlyCurrentReelVisible(false)
                 val totalItems = currentReelsList.size
+                if (position in currentReelsList.indices) {
+                    UserDataManager.setReelsPosition(requireContext(), position)
+                }
                 Log.i("TAG", "onPageSelected: $totalItems   $position")
                 if (position == totalItems - 2 && isLoading) {
                     currentPage++
@@ -1005,7 +1009,9 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 updateCommentBar(position)
                 com.app.hihlo.utils.ViewCountHelper.markReelSeen(context, reel.id, reel.creatorId)
                 //playVideo(reel.assetUrl, reel.lastPlaybackPosition)
-                playVideo(reel.mediaUrl(), reel.lastPlaybackPosition)//added later
+                // Re-entering a Reel after swiping starts playback from the beginning.
+                reel.lastPlaybackPosition = 0L
+                playVideo(reel.mediaUrl(), 0L)
             }
         })
     }
