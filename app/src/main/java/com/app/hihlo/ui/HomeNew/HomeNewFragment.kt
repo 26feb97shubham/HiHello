@@ -986,6 +986,22 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         }
     }
 
+    /**
+     * Refresh the first Home feed page after a successful media upload.
+     * Reset pagination before issuing the request because the response observer
+     * uses currentPage to decide whether to replace or append the feed.
+     */
+    private fun refreshHomeFeedAfterMediaUpload() {
+        RTVariable.IS_MEDIA_UPLOADED = false
+        viewModel.currentPage = 1
+        viewModel.hasNextPage = true
+        viewModel.isRefreshing = false
+        isLoadingMore = false
+        if (::postAdapter.isInitialized) postAdapter.showLoadingFooter(false)
+        binding.progressBar.visibility = View.VISIBLE
+        hitServiceListApi(page = 1, genderId = selectedGender)
+    }
+
     private fun hitServiceListApi(page: Int, genderId: Int? = null) {
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(),
@@ -1327,13 +1343,12 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             when (it.status) {
                 Status.SUCCESS -> {
                     if (it.data?.status == 1 && it.data.code == 200) {
-                        RTVariable.IS_MEDIA_UPLOADED = true
+                        refreshHomeFeedAfterMediaUpload()
                         Toast.makeText(
                             requireContext(),
                             "Your Video Uploaded Successfully",
                             Toast.LENGTH_SHORT
                         ).show()
-                        hitServiceListApi(1, selectedGender)
                         addReelViewModel.updateHomeUploadProgress(null)
                         viewModel5.hitStatusDataApi(
                             "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken,
@@ -1358,7 +1373,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             when (it.status) {
                 Status.SUCCESS -> {
                     if (it.data?.status == 1 && it.data.code == 200) {
-                        RTVariable.IS_MEDIA_UPLOADED = true
+                        refreshHomeFeedAfterMediaUpload()
                         Toast.makeText(
                             requireContext(),
                             "Your Post Uploaded Successfully",
