@@ -1,5 +1,6 @@
 package com.app.hihlo.network_call
 
+import com.app.hihlo.BuildConfig
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -42,7 +43,9 @@ object RetrofitBuilder {
 
     private fun provideLoggingInterceptor(): HttpLoggingInterceptor {
         return HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            // Never log request/response bodies or authorization headers in production.
+            // BASIC metadata is enabled only for debug builds.
+            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
         }
     }
   /* // Create a trust manager that does not validate certificate chains
