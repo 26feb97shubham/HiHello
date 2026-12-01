@@ -1245,6 +1245,7 @@ class AddReelFragment : Fragment() {
     }
 
     private fun renderVideoWithOverlaysAndUploadLegacy(sourceUri: Uri) {
+        isBackgroundPostVideoUpload = true
 //        val durationMs = getVideoDuration(sourceUri)
 //        showProgressPercentage(true)
 //        val width = (binding.pagerContainer.width / 2) * 2
