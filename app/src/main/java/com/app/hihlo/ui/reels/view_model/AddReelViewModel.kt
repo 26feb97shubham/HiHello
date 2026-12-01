@@ -1,6 +1,8 @@
 package com.app.hihlo.ui.reels.view_model
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -9,6 +11,7 @@ import com.app.hihlo.model.add_story_model.AddStoryResponse
 import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.network_call.repository.ApiRepository
 import com.app.hihlo.utils.BackendMediaConverter
+import com.app.hihlo.utils.BackgroundVideoRenderer
 import com.app.hihlo.utils.MultipartUtils
 import com.app.hihlo.utils.ImageThumbnailUtils
 import com.app.hihlo.utils.MediaUtils
@@ -41,6 +44,72 @@ class AddReelViewModel : ViewModel() {
 
     private val addStoryLiveData = SingleLiveEvent<Resources<AddStoryResponse>>()
     fun getAddStoryLiveData(): LiveData<Resources<AddStoryResponse>> = addStoryLiveData
+
+    /**
+     * Starts video rendering independently of the editor Fragment. Once Media3 finishes,
+     * the already-rendered MP4 is passed to the existing background multipart upload/API flow.
+     */
+    fun enqueueBackgroundVideoPost(
+        context: Context,
+        sourceUri: Uri,
+        token: String,
+        caption: String,
+        overlayBitmap: Bitmap?,
+        outputWidth: Int,
+        outputHeight: Int,
+        scaleX: Float,
+        scaleY: Float,
+        rotationDegrees: Float,
+        translationX: Float,
+        translationY: Float,
+        sourceViewWidth: Int,
+        sourceViewHeight: Int,
+        colorMatrix: FloatArray?,
+        postHeightSize: Int
+    ) {
+        val appContext = context.applicationContext
+        val output = File(appContext.cacheDir, "HiHlo_post_render_${System.currentTimeMillis()}.mp4")
+        addPostLiveData.postValue(Resources.loading(null))
+        updateHomeUploadProgress(0)
+
+        BackgroundVideoRenderer.render(
+            context = appContext,
+            source = sourceUri,
+            output = output,
+            overlay = overlayBitmap,
+            outputWidth = outputWidth,
+            outputHeight = outputHeight,
+            scaleX = scaleX,
+            scaleY = scaleY,
+            rotationDegrees = rotationDegrees,
+            translationX = translationX,
+            translationY = translationY,
+            sourceViewWidth = sourceViewWidth,
+            sourceViewHeight = sourceViewHeight,
+            colorMatrix = colorMatrix,
+            onComplete = { renderedFile ->
+                overlayBitmap?.takeIf { !it.isRecycled }?.recycle()
+                enqueueBackgroundUpload(
+                    context = appContext,
+                    token = token,
+                    uploadType = "post",
+                    assetType = "V",
+                    caption = caption,
+                    mediaFiles = listOf(renderedFile),
+                    thumbnailFile = null,
+                    postHeightSize = postHeightSize
+                )
+            },
+            onError = { error ->
+                overlayBitmap?.takeIf { !it.isRecycled }?.recycle()
+                Log.e("BackgroundVideoRender", "Post video rendering failed", error)
+                updateHomeUploadProgress(null)
+                addPostLiveData.postValue(
+                    Resources.error(error.localizedMessage ?: "Video rendering failed", null)
+                )
+            }
+        )
+    }
 
     /**
      * Runs on the Activity-scoped ViewModel so leaving the media editor immediately
