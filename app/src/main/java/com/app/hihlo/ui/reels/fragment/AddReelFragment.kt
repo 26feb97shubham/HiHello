@@ -863,6 +863,14 @@ class AddReelFragment : Fragment() {
             }
 
             uploadButton.setOnClickListener {
+                // Navigate away before any crop/bitmap/render preparation can block the UI.
+                // The editor fragment remains alive for the posted task during its exit transition.
+                val uploadHomeActivity = activity as? HomeActivity
+                val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
+                if (shouldReturnHome) uploadHomeActivity?.popBackToHome()
+
+                Handler(Looper.getMainLooper()).post uploadTask@{
+                if (!isAdded && !::binding.isInitialized) return@uploadTask
                 val mediaList = UserPreference.selectedMediaList
                 if (mediaList.size <= 1) {
                     // Single upload (Image or Video)
@@ -972,6 +980,8 @@ class AddReelFragment : Fragment() {
                         ).show()
                     }
                 }
+                }
+
             }
 
             // Ratio selector
