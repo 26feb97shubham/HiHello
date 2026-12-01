@@ -9,12 +9,15 @@ import androidx.lifecycle.MutableLiveData
  */
 object HomeUploadProgressStore {
     private val progress = MutableLiveData<Int?>(null)
+    @Volatile private var latest: Int? = null
 
     fun liveData(): LiveData<Int?> = progress
 
-    fun current(): Int? = progress.value
+    fun current(): Int? = latest
 
     fun update(value: Int?) {
-        progress.postValue(value?.coerceIn(0, 100))
+        val normalized = value?.coerceIn(0, 100)
+        latest = normalized
+        progress.postValue(normalized)
     }
 }
