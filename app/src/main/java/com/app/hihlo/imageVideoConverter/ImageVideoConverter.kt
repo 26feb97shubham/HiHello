@@ -3142,6 +3142,11 @@ class ImageVideoConverter : AppCompatActivity() {
     }
 
     private fun showVideoConvertingPercentage(visible: Boolean) {
+        // Video rendering is non-modal; progress is surfaced on the Home story avatar.
+        if (isVideoMedia) {
+            videoConvertingPercentageDialog?.dismiss()
+            return
+        }
         if (visible) {
             videoConvertingPercentageDialog?.dismiss()
             videoConvertingPercentageDialog =
