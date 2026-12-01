@@ -22,7 +22,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
@@ -45,6 +44,7 @@ import com.app.hihlo.ui.signUpToHome.LoginPayload
 import com.app.hihlo.utils.CommonUtils
 import com.app.hihlo.utils.CommonUtils.showCustomDialogWithBinding
 import com.app.hihlo.utils.VideoCacheManager
+import com.app.hihlo.utils.VideoStreamingSourceFactory
 import com.app.hihlo.utils.network_utils.ProcessDialog
 import com.app.hihlo.utils.network_utils.Status
 import com.bumptech.glide.Glide
@@ -422,9 +422,11 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
 //            true
 //        }
 
-        val mediaItem = MediaItem.fromUri(videoUrl)
         val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-        val mediaSource = ProgressiveMediaSource.Factory(cacheFactory).createMediaSource(mediaItem)
+        val mediaSource = VideoStreamingSourceFactory.create(
+            url = videoUrl,
+            dataSourceFactory = cacheFactory
+        )
 
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
