@@ -1053,7 +1053,1062 @@ class AddReelFragment : Fragment() {
         )
     }
 
-    private fun renderVideoWithOverlaysAndUploadLegacy(sourceUri: Uri) {
+package com.app.hihlo.ui.reels.fragment
+
+import android.annotation.SuppressLint
+import android.app.Dialog
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.text.method.ScrollingMovementMethod
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.TextureView
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.widget.AppCompatButton
+import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.toColorInt
+import androidx.core.view.isVisible
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
+import androidx.fragment.app.activityViewModels
+import com.app.hihlo.upload.UploaderFactory
+import androidx.media3.common.MediaItem
+import android.graphics.drawable.GradientDrawable
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.navigation.fragment.findNavController
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import com.amazonaws.auth.BasicAWSCredentials
+import com.amazonaws.services.s3.AmazonS3Client
+import com.app.hihlo.R
+import com.app.hihlo.databinding.FragmentAddReelBinding
+import com.app.hihlo.imageVideoConverter.ColorPagesAdapter
+import com.app.hihlo.imageVideoConverter.FilterAdapter
+import com.app.hihlo.imageVideoConverter.FilterItem
+import com.app.hihlo.imageVideoConverter.FontItem
+import com.app.hihlo.imageVideoConverter.FontPickerAdapter
+import com.app.hihlo.imageVideoConverter.MusicPickerBottomSheet
+import com.app.hihlo.imageVideoConverter.StickerPickerBottomSheet
+import com.app.hihlo.model.add_post.request.AddPostRequest
+import com.app.hihlo.preferences.LOGIN_DATA
+import com.app.hihlo.preferences.Preferences
+import com.app.hihlo.preferences.UserPreference
+import com.app.hihlo.ui.home.activity.HomeActivity
+import com.app.hihlo.ui.reels.adapter.PostImagePagerAdapter
+import com.app.hihlo.ui.reels.view_model.AddReelViewModel
+import com.app.hihlo.ui.signUpToHome.LoginResponse
+import com.app.hihlo.utils.CommonUtils
+import com.app.hihlo.utils.ImageThumbnailUtils
+import com.app.hihlo.utils.MediaUtils
+import com.app.hihlo.utils.MultipartUtils
+import com.app.hihlo.utils.BackendMediaConverter
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.app.hihlo.utils.ProgressPercentageDialog
+import com.app.hihlo.utils.RTVariable
+import com.app.hihlo.utils.network_utils.Status
+import com.bumptech.glide.Glide
+import java.io.File
+import java.nio.ByteBuffer
+
+class AddReelFragment : Fragment() {
+    private val viewModel: AddReelViewModel by activityViewModels()
+    private lateinit var binding: FragmentAddReelBinding
+    private var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private var isKeyboardOpen = false
+    var progressPercentageDialog: ProgressPercentageDialog? = null
+
+    // multi-image upload tracking
+    // Map from upload index → S3 URL so multi-image URLs are always joined in pick order
+    private val uploadedUrls = mutableMapOf<Int, String>()
+    private var totalToUpload = 0
+
+    // current selected ratio: 1=1:1, 2=4:5, 3=3:4, 4=4:3
+    private var selectedRatioIndex = 1 // default 1:1
+
+    // Video player state
+    private var videoPlayer: ExoPlayer? = null
+    private var mediaRecorder: MediaRecorder? = null
+    private var renderThread: HandlerThread? = null
+    private var isRecording = false
+    private var isBackgroundPostVideoUpload = false
+
+    // Creative editing state
+    private var activeColorFilter: ColorMatrixColorFilter? = null
+    private var activeColorMatrix: FloatArray? = null
+    private var customMusicUrl: String? = null
+    private var statusMediaPlayer: MediaPlayer? = null
+    private var selectedView: View? = null
+    private var editingTextView: TextView? = null
+    private var isEditingEnabled = true
+
+    private var postOriginalBitmapBeforeCrop: Bitmap? = null
+
+    // ================= NEW MULTI-PHOTO CROP CODE =================
+    private val multiPhotoCropRects = mutableMapOf<Int, RectF>()
+
+    private var preparedMultiPhotoFiles: List<File> = emptyList()
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        binding = FragmentAddReelBinding.inflate(layoutInflater)
+        setUI()
+        onClick()
+        setupCreativeTools()
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        setObserver()
+        CommonUtils.touchHideKeyBoard(view, requireActivity())
+
+        // Prefer horizontal paging for diagonal gestures without blocking normal
+        // vertical scrolling when the user starts a vertical drag over the pager.
+        val pagerTouchSlop = android.view.ViewConfiguration.get(requireContext()).scaledTouchSlop
+        var pagerDownX = 0f
+        var pagerDownY = 0f
+        binding.imageViewPager.setOnTouchListener { pager, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pagerDownX = event.x
+                    pagerDownY = event.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(event.x - pagerDownX)
+                    val dy = kotlin.math.abs(event.y - pagerDownY)
+                    if (dx > pagerTouchSlop && dx > dy * 0.65f) {
+                        pager.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    pager.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+            }
+            false
+        }
+
+        binding.caption.movementMethod = ScrollingMovementMethod.getInstance()
+        binding.caption.setOnTouchListener { v, event ->
+            v.parent.requestDisallowInterceptTouchEvent(true)
+            if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
+                v.parent.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+        binding.clCaptain.setOnTouchListener { v, event ->
+            v.parent.requestDisallowInterceptTouchEvent(true)
+            if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
+                v.parent.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            val statusBarInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            val navBarInset = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val imeInset = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+
+            (binding.headerLayout.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.topMargin = statusBarInset.coerceAtLeast(dpToPx(16))
+                binding.headerLayout.layoutParams = lp
+            }
+
+            val bottomPadding = if (imeInset > 0) imeInset else (navBarInset + dpToPx(16))
+            binding.scrollContent.setPadding(0, 0, 0, bottomPadding)
+
+            if (imeInset > 0) {
+                binding.btnOk.visibility = View.VISIBLE
+                isKeyboardOpen = true
+                if (binding.clCaptain.visibility == View.VISIBLE) {
+                    binding.scrollContent.post {
+                        if (isAdded) {
+                            binding.scrollContent.smoothScrollTo(0, binding.tvCaption.top)
+                        }
+                    }
+                }
+            } else {
+                binding.btnOk.visibility = View.GONE
+                if (isKeyboardOpen) {
+                    isKeyboardOpen = false
+                    if (binding.clCaptain.visibility == View.VISIBLE) {
+                        binding.scrollContent.post {
+                            if (isAdded) {
+                                binding.scrollContent.smoothScrollTo(0, 0)
+                            }
+                        }
+                    }
+                }
+            }
+
+            insets
+        }
+
+        binding.caption.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus && binding.clCaptain.visibility == View.VISIBLE) {
+                binding.scrollContent.postDelayed({
+                    if (isAdded) {
+                        binding.scrollContent.smoothScrollTo(0, binding.tvCaption.top)
+                    }
+                }, 100)
+            }
+        }
+        binding.caption.setOnClickListener {
+            if (binding.clCaptain.visibility == View.VISIBLE) {
+                binding.scrollContent.postDelayed({
+                    if (isAdded) {
+                        binding.scrollContent.smoothScrollTo(0, binding.tvCaption.top)
+                    }
+                }, 100)
+            }
+        }
+
+        if (isAdded) {
+            (requireActivity() as HomeActivity).setOnlineStatusVisibility(true)
+            requireActivity().window.navigationBarColor =
+                ContextCompat.getColor(requireContext(), R.color.black)
+        }
+
+        requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val isKeyboardUp = isKeyboardOpen ||
+                            binding.btnOk.visibility == View.VISIBLE ||
+                            binding.caption.hasFocus()
+
+                    if (isKeyboardUp) {
+                        isKeyboardOpen = false
+                        binding.btnOk.visibility = View.GONE
+                        binding.caption.clearFocus()
+                        binding.root.clearFocus()
+                        CommonUtils.hideKeyboard(requireActivity())
+                        binding.scrollContent.postDelayed({
+                            if (isAdded) {
+                                binding.scrollContent.smoothScrollTo(0, 0)
+                            }
+                        }, 50)
+                        return
+                    }
+
+                    if (binding.clCaptain.visibility == View.VISIBLE) {
+                        binding.scrollContent.scrollTo(0, 0)
+                        binding.btnOk.visibility = View.GONE
+                        binding.clCaptain.visibility = View.GONE
+                        binding.tvCaption.visibility = View.GONE
+                        binding.uploadButton.visibility = View.GONE
+                        binding.view.visibility = View.GONE
+
+                        // ================= NEW POST CROP RESTORE =================
+                        if (UserPreference.selectedMediaToUpload == "post" && UserPreference.selectedMediaType == "I" && UserPreference.selectedMediaList.size <= 1) {
+                            postOriginalBitmapBeforeCrop?.let { originalBitmap ->
+                                binding.selectedImageView.setImageBitmap(originalBitmap)
+                                // Restore the same crop rectangle
+                                binding.cropOverlayView.visibility = View.VISIBLE
+                            }
+                        }
+
+                        // ================= NEW MULTI-PHOTO POST CROP RESTORE =================
+                        if (UserPreference.selectedMediaToUpload == "post" && UserPreference.selectedMediaType == "I" && UserPreference.selectedMediaList.size > 1) {
+                            val positionToRestore = binding.imageViewPager.currentItem
+                            val originalMediaList = UserPreference.selectedMediaList
+                            // Restore ORIGINAL images
+                            binding.imageViewPager.adapter =
+                                PostImagePagerAdapter(originalMediaList)
+                            binding.imageViewPager.isVisible = true
+                            // Show white crop box again
+                            binding.cropOverlayView.visibility = View.VISIBLE
+                            binding.imageViewPager.post {
+                                if (positionToRestore < originalMediaList.size) {
+                                    binding.imageViewPager.currentItem = positionToRestore
+                                }
+                                val savedRect = multiPhotoCropRects[positionToRestore]
+                                if (savedRect != null) {
+                                    binding.cropOverlayView.setCropRect(savedRect)
+                                } else {
+                                    binding.cropOverlayView.resetCropForCurrentImage()
+                                }
+                            }
+                        }
+
+                        val isReel = UserPreference.selectedMediaToUpload == "reel"
+                        val isVideo = isReel || UserPreference.selectedMediaType == "V"
+                        if (!isReel) {
+                            binding.ratioScrollView.visibility = View.VISIBLE
+                        }
+
+//                    if (!isVideo) {
+//                        binding.belowPhotoToolsRow.visibility = View.VISIBLE
+//                    }
+
+                        if (!isReel) {
+                            binding.belowPhotoToolsRow.visibility = View.VISIBLE
+                        }
+
+                        val mediaList = UserPreference.selectedMediaList
+                        if (!isVideo && mediaList.size > 1) {
+                            binding.rvThumbnailStrip.visibility = View.VISIBLE
+                            binding.dotIndicator.visibility = View.VISIBLE
+                            binding.tvImageCounter.visibility = View.VISIBLE
+                        } else {
+                            binding.rvThumbnailStrip.visibility = View.GONE
+                            binding.dotIndicator.visibility = View.GONE
+                            binding.tvImageCounter.visibility = View.GONE
+                        }
+                        binding.llTopTools.visibility = View.VISIBLE
+                        binding.btnNext.visibility = View.VISIBLE
+                        isEditingEnabled = true
+                        binding.selectedImageView.isEditingEnabled = true
+//                    binding.videoPlayerView.isEditingEnabled = true
+                        binding.videoPlayerView.isEditingEnabled = isReel
+                        val pagerAdapter = binding.imageViewPager.adapter as? PostImagePagerAdapter
+                        pagerAdapter?.viewMap?.values?.forEach { it.isEditingEnabled = true }
+                    } else {
+                        isEnabled = false
+                        RTVariable.REOPEN_GALLERY_ON_BACK = true
+                        RTVariable.REOPEN_GALLERY_TYPE = UserPreference.selectedMediaToUpload
+                        findNavController().popBackStack()
+                    }
+                }
+            })
+
+        globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            if (!isAdded) return@OnGlobalLayoutListener
+            val rect = Rect()
+            val decorView = activity?.window?.decorView ?: return@OnGlobalLayoutListener
+            decorView.getWindowVisibleDisplayFrame(rect)
+            val screenHeight = decorView.height
+            if (screenHeight <= 0) return@OnGlobalLayoutListener
+            val keyboardHeight = screenHeight - rect.bottom
+            val isKeyboardVisible = keyboardHeight > screenHeight * 0.15
+
+            if (isKeyboardVisible) {
+                if (!isKeyboardOpen) {
+                    isKeyboardOpen = true
+                    binding.btnOk.visibility = View.VISIBLE
+                    if (binding.scrollContent.paddingBottom < keyboardHeight) {
+                        binding.scrollContent.setPadding(0, 0, 0, keyboardHeight)
+                    }
+                    if (binding.clCaptain.visibility == View.VISIBLE) {
+                        binding.scrollContent.post {
+                            if (isAdded) {
+                                binding.scrollContent.smoothScrollTo(0, binding.tvCaption.top)
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (isKeyboardOpen) {
+                    isKeyboardOpen = false
+                    binding.btnOk.visibility = View.GONE
+                    val navBarInset = ViewCompat.getRootWindowInsets(binding.root)
+                        ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    binding.scrollContent.setPadding(0, 0, 0, navBarInset + dpToPx(16))
+                    binding.scrollContent.post {
+                        if (isAdded) {
+                            binding.scrollContent.smoothScrollTo(0, 0)
+                        }
+                    }
+                }
+            }
+        }
+        activity?.window?.decorView?.viewTreeObserver?.addOnGlobalLayoutListener(
+            globalLayoutListener
+        )
+    }
+
+    override fun onPause() {
+        super.onPause()
+        statusMediaPlayer?.pause()
+        videoPlayer?.pause()
+    }
+
+//    override fun onResume() {
+//        super.onResume()
+//        val isReel = UserPreference.selectedMediaToUpload == "reel"
+//        val isVideo = isReel || UserPreference.selectedMediaType == "V"
+//        if (isVideo && !isRecording) {
+//            if (binding.videoPlayerView.player == null) {
+//                binding.videoPlayerView.player = videoPlayer
+//            }
+//            videoPlayer?.play()
+//        }
+//    }
+
+    override fun onResume() {
+        super.onResume()
+
+        val isReel = UserPreference.selectedMediaToUpload == "reel"
+        val isVideo = isReel || UserPreference.selectedMediaType == "V"
+
+        if (isVideo && !isRecording) {
+            if (binding.videoPlayerView.player == null) {
+                binding.videoPlayerView.player = videoPlayer
+            }
+
+            if (isReel) {
+                videoPlayer?.play()
+            } else {
+                videoPlayer?.pause()
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        statusMediaPlayer?.stop()
+        statusMediaPlayer?.release()
+        statusMediaPlayer = null
+        videoPlayer?.stop()
+        videoPlayer?.release()
+        videoPlayer = null
+        globalLayoutListener?.let {
+            activity?.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(it)
+        }
+        globalLayoutListener = null
+    }
+
+    private fun dpToPx(dp: Int): Int = (dp * Resources.getSystem().displayMetrics.density).toInt()
+
+    private fun setObserver() {
+        viewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
+            if (UserPreference.mediaUploadSource == "profile" && !isBackgroundPostVideoUpload) {
+                if (progress == null) {
+                    showProgressPercentage(false)
+                } else {
+                    showProgressPercentage(true)
+                    progressPercentageDialog?.uploadPercentageChange(progress)
+                }
+            }
+        }
+        viewModel.getAddReelLiveData().observe(viewLifecycleOwner) {
+            when (it.status) {
+                Status.SUCCESS -> {
+                    if (it.data?.status == 1 && it.data.code == 200) {
+                        viewModel.updateHomeUploadProgress(null)
+                        RTVariable.IS_MEDIA_UPLOADED = true
+                        Toast.makeText(
+                            requireContext(),
+                            "Your Video Uploaded Successfully",
+                            Toast.LENGTH_SHORT
+                        ).show()
+//                        (requireActivity() as? HomeActivity)?.popBackToHome()
+                        if (UserPreference.mediaUploadSource == "profile") {
+                            findNavController().popBackStack(R.id.profileFragment, false)
+                        } else {
+                            (requireActivity() as? HomeActivity)?.popBackToHome()
+                        }
+                    } else {
+                        Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
+                            .show()
+                    }
+                }
+
+                Status.LOADING -> {}
+                Status.ERROR -> {
+                    viewModel.updateHomeUploadProgress(null)
+                    Log.e("TAG", "Reel upload failed: ${it.message}")
+                }
+            }
+        }
+        viewModel.getAddPostLiveData().observe(viewLifecycleOwner) {
+            when (it.status) {
+                Status.SUCCESS -> {
+                    showProgressPercentage(false)
+                    if (it.data?.status == 1 && it.data.code == 200) {
+                        viewModel.updateHomeUploadProgress(null)
+                        Log.e("POST>>>", "Response>> ${it.toString()}")
+                        RTVariable.IS_MEDIA_UPLOADED = true
+                        Toast.makeText(
+                            requireContext(),
+                            "Your Post Uploaded Successfully",
+                            Toast.LENGTH_SHORT
+                        ).show()
+//                        (requireActivity() as? HomeActivity)?.popBackToHome()
+
+                        if (UserPreference.mediaUploadSource == "profile") {
+                            findNavController().popBackStack(R.id.profileFragment, false)
+                        } else {
+                            (requireActivity() as? HomeActivity)?.popBackToHome()
+                        }
+
+                    } else {
+                        Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
+                            .show()
+                    }
+                }
+
+                Status.LOADING -> {}
+                Status.ERROR -> {
+                    showProgressPercentage(false)
+                    viewModel.updateHomeUploadProgress(null)
+                    Log.e("TAG", "Post upload failed: ${it.message}")
+                }
+            }
+        }
+    }
+
+    private fun onClick() {
+        binding.apply {
+            backButton.setOnClickListener {
+                val isKeyboardUp = isKeyboardOpen ||
+                        btnOk.visibility == View.VISIBLE ||
+                        caption.hasFocus()
+
+                if (isKeyboardUp) {
+                    isKeyboardOpen = false
+                    btnOk.visibility = View.GONE
+                    caption.clearFocus()
+                    root.clearFocus()
+                    CommonUtils.hideKeyboard(requireActivity())
+                    scrollContent.postDelayed({
+                        if (isAdded) {
+                            scrollContent.smoothScrollTo(0, 0)
+                        }
+                    }, 50)
+                    return@setOnClickListener
+                }
+
+                if (clCaptain.visibility == View.VISIBLE) {
+                    scrollContent.scrollTo(0, 0)
+                    btnOk.visibility = View.GONE
+                    clCaptain.visibility = View.GONE
+                    tvCaption.visibility = View.GONE
+                    uploadButton.visibility = View.GONE
+                    view.visibility = View.GONE
+
+                    // ================= NEW POST CROP RESTORE =================
+                    if (UserPreference.selectedMediaToUpload == "post" && UserPreference.selectedMediaType == "I" && UserPreference.selectedMediaList.size <= 1) {
+                        postOriginalBitmapBeforeCrop?.let { originalBitmap ->
+                            // Restore the original image
+                            selectedImageView.setImageBitmap(originalBitmap)
+                            // Show the same crop box again.
+                            // CropOverlayView has already kept its previous cropRect.
+                            cropOverlayView.visibility = View.VISIBLE
+                        }
+                    }
+
+                    // ================= NEW MULTI-PHOTO POST CROP RESTORE =================
+                    if (UserPreference.selectedMediaToUpload == "post" && UserPreference.selectedMediaType == "I" && UserPreference.selectedMediaList.size > 1) {
+                        val positionToRestore = imageViewPager.currentItem
+                        // Restore ORIGINAL images
+                        val originalMediaList = UserPreference.selectedMediaList
+                        imageViewPager.adapter = PostImagePagerAdapter(originalMediaList)
+                        imageViewPager.isVisible = true
+                        // Show white crop box again
+                        cropOverlayView.visibility = View.VISIBLE
+                        // Restore previous photo position and its crop rectangle
+                        imageViewPager.post {
+                            if (positionToRestore < originalMediaList.size) {
+                                imageViewPager.currentItem = positionToRestore
+                            }
+                            val savedRect = multiPhotoCropRects[positionToRestore]
+                            if (savedRect != null) {
+                                cropOverlayView.setCropRect(savedRect)
+                            } else {
+                                cropOverlayView.resetCropForCurrentImage()
+                            }
+                        }
+                    }
+
+                    val isReel = UserPreference.selectedMediaToUpload == "reel"
+                    val isVideo = isReel || UserPreference.selectedMediaType == "V"
+                    if (!isReel) {
+                        ratioScrollView.visibility = View.VISIBLE
+                    }
+
+//                    if (!isVideo) {
+//                        belowPhotoToolsRow.visibility = View.VISIBLE
+//                    }
+
+                    if (!isReel) {
+                        binding.belowPhotoToolsRow.visibility = View.VISIBLE
+                    }
+
+                    val mediaList = UserPreference.selectedMediaList
+                    if (!isVideo && mediaList.size > 1) {
+                        rvThumbnailStrip.visibility = View.VISIBLE
+                        dotIndicator.visibility = View.VISIBLE
+                        tvImageCounter.visibility = View.VISIBLE
+                    } else {
+                        rvThumbnailStrip.visibility = View.GONE
+                        dotIndicator.visibility = View.GONE
+                        tvImageCounter.visibility = View.GONE
+                    }
+                    llTopTools.visibility = View.VISIBLE
+                    btnNext.visibility = View.VISIBLE
+                    isEditingEnabled = true
+                    selectedImageView.isEditingEnabled = true
+//                    videoPlayerView.isEditingEnabled = true
+                    videoPlayerView.isEditingEnabled = isReel
+                    val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+                    pagerAdapter?.viewMap?.values?.forEach { it.isEditingEnabled = true }
+                } else {
+                    RTVariable.REOPEN_GALLERY_ON_BACK = true
+                    RTVariable.REOPEN_GALLERY_TYPE = UserPreference.selectedMediaToUpload
+                    findNavController().popBackStack()
+                }
+            }
+
+            btnOk.setOnClickListener {
+                isKeyboardOpen = false
+                btnOk.visibility = View.GONE
+                caption.clearFocus()
+                root.clearFocus()
+                CommonUtils.hideKeyboard(requireActivity())
+                scrollContent.postDelayed({
+                    if (isAdded) {
+                        scrollContent.smoothScrollTo(0, 0)
+                    }
+                }, 100)
+            }
+
+            // ─── Rotate mode toggle ─────────────────────────────────────────
+            var isRotationModeOn = false
+            btnRotateToggle.setOnClickListener {
+                isRotationModeOn = !isRotationModeOn
+                // Update all ZoomableImageViews
+                selectedImageView.isRotationEnabled = isRotationModeOn
+                videoPlayerView.isRotationEnabled = isRotationModeOn
+                val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+                pagerAdapter?.viewMap?.values?.forEach { v ->
+                    v.isRotationEnabled = isRotationModeOn
+                }
+                // Visual feedback on toggle
+                val activeColor = 0xFFE91E8C.toInt() // pink
+                val inactiveColor = 0xFF2A2A2A.toInt() // dark gray
+                btnRotateToggle.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    if (isRotationModeOn) activeColor else inactiveColor
+                )
+                tvRotateLabel.setTextColor(
+                    if (isRotationModeOn) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt()
+                )
+                ivRotateIcon.setColorFilter(
+                    if (isRotationModeOn) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt(),
+                    android.graphics.PorterDuff.Mode.SRC_IN
+                )
+                // Hide degree indicator when rotation is disabled
+                if (!isRotationModeOn) {
+                    angleIndicatorRow.visibility = View.INVISIBLE
+                }
+            }
+
+            // ─── Next: show caption step ────────────────────────────────────
+//            btnNext.setOnClickListener {
+//                // Hide ratio bar, angle indicator, creative toolbar, and thumbnail strip
+//                ratioScrollView.visibility = View.GONE
+//                angleIndicatorRow.visibility = View.GONE
+//                belowPhotoToolsRow.visibility = View.GONE
+//                llTopTools.visibility = View.GONE
+//                rvFilters.visibility = View.GONE
+//                rvThumbnailStrip.visibility = View.GONE
+//                dotIndicator.visibility = View.GONE
+//                tvImageCounter.visibility = View.GONE
+//                // Disable rotation when moving to caption step
+//                isRotationModeOn = false
+//                selectedImageView.isRotationEnabled = false
+//                videoPlayerView.isRotationEnabled = false
+//
+//                // Show caption / upload section (step 2)
+//                view.visibility = View.VISIBLE
+//                tvCaption.visibility = View.VISIBLE
+//                clCaptain.visibility = View.VISIBLE
+//                uploadButton.visibility = View.VISIBLE
+//
+//                // Replace "Next" with "Upload"
+//                btnNext.visibility = View.GONE
+//
+//                // Ensure scroll position remains at top on landing so media preview is fully visible
+//                scrollContent.post {
+//                    if (isAdded) {
+//                        scrollContent.scrollTo(0, 0)
+//                    }
+//                }
+//
+//                // ── Lock zoom/pan/rotate and text movement ────────────────────
+//                isEditingEnabled = false
+//                selectedImageView.isEditingEnabled = false
+//                videoPlayerView.isEditingEnabled = false
+//                val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+//                pagerAdapter?.viewMap?.values?.forEach { it.isEditingEnabled = false }
+//            }
+
+            btnNext.setOnClickListener {
+
+                // ============================================================
+                // NEW MULTI-PHOTO POST CROP CODE
+                // Do NOT affect single image or video/reel
+                // ============================================================
+                if (UserPreference.selectedMediaToUpload == "post" && UserPreference.selectedMediaType == "I" && UserPreference.selectedMediaList.size > 1) {
+                    // Save crop rectangle of the currently selected photo
+                    val currentPosition = imageViewPager.currentItem
+
+                    multiPhotoCropRects[currentPosition] = binding.cropOverlayView.getCropRect()
+
+                    // Prepare REAL cropped files for all photos
+                    val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+
+                    preparedMultiPhotoFiles = pagerAdapter?.getCroppedFiles(
+                        context = requireContext(),
+                        cropRects = multiPhotoCropRects,
+                        overlayWidth = binding.cropOverlayView.width.toFloat(),
+                        overlayHeight = binding.cropOverlayView.height.toFloat()
+                    ) ?: emptyList()
+
+                    preparedMultiPhotoFiles.forEachIndexed { index, file ->
+                        Log.d(
+                            "MULTI_CROP",
+                            "Photo $index cropped file = ${file.absolutePath}, size=${file.length()}"
+                        )
+                    }
+
+                    if (preparedMultiPhotoFiles.size != UserPreference.selectedMediaList.size) {
+                        Toast.makeText(
+                            requireContext(),
+                            "Error preparing images",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+
+                    // ============================================================
+                    // SHOW CROPPED FILES IN VIEWPAGER
+                    // ============================================================
+                    val croppedUris = preparedMultiPhotoFiles.map {
+                        Uri.fromFile(it)
+                    }
+                    imageViewPager.adapter = PostImagePagerAdapter(croppedUris)
+
+                    // White crop box is no longer needed
+                    cropOverlayView.visibility = View.GONE
+                }
+
+                // ------------------------------------------------------------
+                // Apply crop ONLY for single Post image
+                // Video/Reel remains unchanged
+                // Multi-image Post remains unchanged
+                // ------------------------------------------------------------
+                if (UserPreference.selectedMediaToUpload == "post" && UserPreference.selectedMediaType == "I" && UserPreference.selectedMediaList.size <= 1) {
+                    if (selectedImageView.width > 0 && selectedImageView.height > 0 && cropOverlayView.visibility == View.VISIBLE) {
+                        // Get the image exactly as it is currently displayed
+//                        val originalBitmap = selectedImageView.getCroppedBitmap()
+
+                        // Crop using the user's white crop rectangle
+//                        val croppedBitmap = cropBitmapUsingOverlay(originalBitmap)
+
+                        // Save original image so it can be restored when user presses Back
+                        val originalBitmap = selectedImageView.getCroppedBitmap()
+                        postOriginalBitmapBeforeCrop = originalBitmap.copy(
+                            originalBitmap.config ?: Bitmap.Config.ARGB_8888,
+                            false
+                        )
+
+                        // Crop using the user's white crop rectangle
+                        val croppedBitmap = cropBitmapUsingOverlay(originalBitmap)
+
+                        // Show the cropped image in the same pink frame
+                        selectedImageView.setImageBitmap(croppedBitmap)
+
+                        // Reset any previous transformations
+                        selectedImageView.scaleX = 1f
+                        selectedImageView.scaleY = 1f
+                        selectedImageView.translationX = 0f
+                        selectedImageView.translationY = 0f
+                        selectedImageView.rotation = 0f
+
+                        // White crop box is no longer needed
+                        cropOverlayView.visibility = View.GONE
+                    }
+                }
+
+
+                // ------------------------------------------------------------
+                // Existing Next -> Caption screen logic
+                // ------------------------------------------------------------
+
+                // Hide ratio bar, angle indicator, creative toolbar, and thumbnail strip
+                ratioScrollView.visibility = View.GONE
+                angleIndicatorRow.visibility = View.GONE
+                belowPhotoToolsRow.visibility = View.GONE
+                llTopTools.visibility = View.GONE
+                rvFilters.visibility = View.GONE
+                rvThumbnailStrip.visibility = View.GONE
+                dotIndicator.visibility = View.GONE
+                tvImageCounter.visibility = View.GONE
+
+                // Disable rotation when moving to caption step
+                isRotationModeOn = false
+                selectedImageView.isRotationEnabled = false
+                videoPlayerView.isRotationEnabled = false
+
+                // Show caption / upload section (step 2)
+                view.visibility = View.VISIBLE
+                tvCaption.visibility = View.VISIBLE
+                clCaptain.visibility = View.VISIBLE
+                uploadButton.visibility = View.VISIBLE
+
+                // Replace "Next" with "Upload"
+                btnNext.visibility = View.GONE
+
+                // Ensure scroll position remains at top on landing
+                scrollContent.post {
+                    if (isAdded) {
+                        scrollContent.scrollTo(0, 0)
+                    }
+                }
+
+                // Lock zoom/pan/rotate and text movement
+                isEditingEnabled = false
+                selectedImageView.isEditingEnabled = false
+                videoPlayerView.isEditingEnabled = false
+
+//            // But keep image/video editing disabled
+//                selectedImageView.isEditingEnabled = false
+//                videoPlayerView.isEditingEnabled = false
+
+                val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+                pagerAdapter?.viewMap?.values?.forEach {
+                    it.isEditingEnabled = false
+                }
+            }
+
+            uploadButton.setOnClickListener {
+                val mediaList = UserPreference.selectedMediaList
+                if (mediaList.size <= 1) {
+                    // Single upload (Image or Video)
+                    if (UserPreference.selectedMediaType == "I") {
+                        if (selectedImageView.width > 0 && selectedImageView.height > 0) {
+                            val baseBitmap = selectedImageView.getCroppedBitmap()
+//
+                            val compositeBitmap = Bitmap.createBitmap(
+                                baseBitmap.width,
+                                baseBitmap.height,
+                                Bitmap.Config.ARGB_8888
+                            )
+                            val canvas = Canvas(compositeBitmap)
+                            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                            if (activeColorFilter != null) {
+                                paint.colorFilter = activeColorFilter
+                            }
+                            canvas.drawBitmap(baseBitmap, 0f, 0f, paint)
+
+                            if (overlayContainer.childCount > 0 && overlayContainer.width > 0 && overlayContainer.height > 0) {
+                                val scaleX =
+                                    compositeBitmap.width.toFloat() / overlayContainer.width.toFloat()
+                                val scaleY =
+                                    compositeBitmap.height.toFloat() / overlayContainer.height.toFloat()
+                                canvas.save()
+                                canvas.scale(scaleX, scaleY)
+                                overlayContainer.draw(canvas)
+                                canvas.restore()
+                            }
+
+                            val file = File(
+                                requireContext().cacheDir,
+                                "cropped_post_${System.currentTimeMillis()}.jpg"
+                            )
+                            val out = java.io.FileOutputStream(file)
+                            compositeBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                            out.flush()
+                            out.close()
+                            compositeBitmap.recycle()
+                            uploadImage(imageFile = file, UserPreference.selectedMediaType)
+                        } else {
+                            val file =
+                                MediaUtils.uriToFile(UserPreference.seletedUri, requireActivity())
+                            uploadImage(imageFile = file, UserPreference.selectedMediaType)
+                        }
+                    } else {
+
+                        if (UserPreference.selectedMediaToUpload == "post") {
+                            // Post Video must always be rendered so the selected
+                            // ratio is physically applied to the uploaded MP4.
+                            renderVideoWithOverlaysAndUpload(UserPreference.seletedUri)
+                        } else {
+                            // Keep existing Reel behavior unchanged.
+                            val hasTransformations =
+                                Math.abs(binding.videoPlayerView.scaleX - 1f) > 0.01f ||
+                                        Math.abs(binding.videoPlayerView.rotation) > 0.5f ||
+                                        Math.abs(binding.videoPlayerView.translationX) > 1f ||
+                                        Math.abs(binding.videoPlayerView.translationY) > 1f
+
+                            val hasOverlays =
+                                overlayContainer.childCount > 0 || activeColorFilter != null || hasTransformations
+
+                            if (hasOverlays) {
+                                renderVideoWithOverlaysAndUpload(UserPreference.seletedUri)
+                            } else {
+                                val file =
+                                    if (UserPreference.seletedUri.scheme == "file" || UserPreference.seletedUri.path?.startsWith(
+                                            "/"
+                                        ) == true
+                                    ) {
+                                        val f = File(UserPreference.seletedUri.path ?: "")
+
+                                        if (f.exists() && f.length() > 0) {
+                                            f
+                                        } else {
+                                            MediaUtils.uriToFile(
+                                                UserPreference.seletedUri,
+                                                requireActivity()
+                                            )
+                                        }
+                                    } else {
+                                        MediaUtils.uriToFile(
+                                            UserPreference.seletedUri,
+                                            requireActivity()
+                                        )
+                                    }
+                                uploadImage(imageFile = file, UserPreference.selectedMediaType)
+                            }
+                        }
+                    }
+                } else {
+                    // Multi-image upload
+                    val croppedFiles = preparedMultiPhotoFiles
+                    if (croppedFiles.size == mediaList.size) {
+                        uploadedUrls.clear()
+                        totalToUpload = croppedFiles.size
+                        showProgressPercentage(true)
+                        uploadImageToS3ForMulti(croppedFiles)
+                        /*croppedFiles.forEachIndexed { index, file ->
+                            uploadImageToS3ForMulti(requireContext(), file, index)
+                        }*/
+                    } else {
+                        Toast.makeText(
+                            requireContext(),
+                            "Error preparing images",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+
+            // Ratio selector
+            setupRatioButtons()
+        }
+    }
+
+
+    // ================= OLD CROP CODE =================
+// private fun cropBitmapUsingOverlay(bitmap: Bitmap): Bitmap {
+//
+//     val cropRect = binding.cropOverlayView.getCropRect()
+//
+//     val viewWidth = binding.selectedImageView.width.toFloat()
+//     val viewHeight = binding.selectedImageView.height.toFloat()
+//
+//     if (viewWidth <= 0f || viewHeight <= 0f) {
+//         return bitmap
+//     }
+//
+//     val scaleX = bitmap.width.toFloat() / viewWidth
+//     val scaleY = bitmap.height.toFloat() / viewHeight
+//
+//     val left = (cropRect.left * scaleX).toInt().coerceIn(0, bitmap.width - 1)
+//     val top = (cropRect.top * scaleY).toInt().coerceIn(0, bitmap.height - 1)
+//
+//     val right = (cropRect.right * scaleX).toInt().coerceIn(left + 1, bitmap.width)
+//     val bottom = (cropRect.bottom * scaleY).toInt().coerceIn(top + 1, bitmap.height)
+//
+//     return Bitmap.createBitmap(
+//         bitmap,
+//         left,
+//         top,
+//         right - left,
+//         bottom - top
+//     )
+// }
+
+
+    // ================= NEW CROP CODE =================
+    private fun cropBitmapUsingOverlay(bitmap: Bitmap): Bitmap {
+
+        val cropRect = binding.cropOverlayView.getCropRect()
+
+        val overlayWidth = binding.cropOverlayView.width.toFloat()
+        val overlayHeight = binding.cropOverlayView.height.toFloat()
+
+        if (overlayWidth <= 0f || overlayHeight <= 0f) {
+            return bitmap
+        }
+
+        // Convert CropOverlayView coordinates
+        // into the coordinates of getCroppedBitmap()
+        val scaleX = bitmap.width.toFloat() / overlayWidth
+        val scaleY = bitmap.height.toFloat() / overlayHeight
+
+        val left = (cropRect.left * scaleX)
+            .toInt()
+            .coerceIn(0, bitmap.width - 1)
+
+        val top = (cropRect.top * scaleY)
+            .toInt()
+            .coerceIn(0, bitmap.height - 1)
+
+        val right = (cropRect.right * scaleX)
+            .toInt()
+            .coerceIn(left + 1, bitmap.width)
+
+        val bottom = (cropRect.bottom * scaleY)
+            .toInt()
+            .coerceIn(top + 1, bitmap.height)
+
+        return Bitmap.createBitmap(
+            bitmap,
+            left,
+            top,
+            right - left,
+            bottom - top
+        )
+    }
+
+    private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
         // Reels keep their existing editor-bound export path; this background renderer
         // is intentionally scoped to single-video Posts.
         if (UserPreference.selectedMediaToUpload != "post") {
@@ -1121,7 +2176,7 @@ class AddReelFragment : Fragment() {
     }
 
 
-    private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
+    private fun renderVideoWithOverlaysAndUploadLegacy(sourceUri: Uri) {
 //        val durationMs = getVideoDuration(sourceUri)
 //        showProgressPercentage(true)
 //        val width = (binding.pagerContainer.width / 2) * 2
