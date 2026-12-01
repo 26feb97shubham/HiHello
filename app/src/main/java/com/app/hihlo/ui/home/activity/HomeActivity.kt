@@ -130,8 +130,9 @@ class HomeActivity : BaseActivity<ActivityHomeBinding>(), ScrollDirectionListene
 
 
     /**
-     * Instagram-style create entry: swipe left from the Home feed to open
-     * the full-screen camera. Vertical scrolling and other destinations remain untouched.
+     * Horizontal navigation mirrors the Instagram tab flow. The create camera is a
+     * hidden page immediately before Home: swipe right from Home to create; swipe
+     * left/right between the visible content tabs without changing vertical feed scroll.
      */
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -140,21 +141,41 @@ class HomeActivity : BaseActivity<ActivityHomeBinding>(), ScrollDirectionListene
                 createGestureDownY = event.rawY
             }
             android.view.MotionEvent.ACTION_UP -> {
-                val dx = createGestureDownX - event.rawX
-                val dy = kotlin.math.abs(createGestureDownY - event.rawY)
-                val homeIsVisible = ::navController.isInitialized &&
-                    navController.currentDestination?.id == R.id.homeNewFragment
-                if (homeIsVisible && !isDrawerOpen() && dx > 120f &&
-                    dx > dy * 1.35f && createGestureDownX < resources.displayMetrics.widthPixels * 0.85f) {
-                    startActivityForResult(
-                        Intent(this, CreateCameraActivity::class.java),
-                        CREATE_CAMERA_REQUEST
-                    )
-                    return true
-                }
+                val deltaX = event.rawX - createGestureDownX
+                val deltaY = kotlin.math.abs(event.rawY - createGestureDownY)
+                if (kotlin.math.abs(deltaX) > 120f && kotlin.math.abs(deltaX) > deltaY * 1.35f &&
+                    !isDrawerOpen() && navigateByHorizontalSwipe(deltaX)
+                ) return true
             }
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    private fun navigateByHorizontalSwipe(deltaX: Float): Boolean {
+        if (!::navController.isInitialized) return false
+        when (navController.currentDestination?.id) {
+            R.id.homeNewFragment -> {
+                if (deltaX > 0f) {
+                    startActivityForResult(Intent(this, CreateCameraActivity::class.java), CREATE_CAMERA_REQUEST)
+                } else {
+                    reelsClick()
+                }
+                return true
+            }
+            R.id.reelsFragment -> {
+                if (deltaX > 0f) homeClick() else searchClick()
+                return true
+            }
+            R.id.searchNewFragment -> {
+                if (deltaX > 0f) reelsClick() else profileClick()
+                return true
+            }
+            R.id.profileFragment -> {
+                if (deltaX > 0f) searchClick() else return false
+                return true
+            }
+            else -> return false
+        }
     }
 
     @Deprecated("Activity result compatibility with existing navigation flow")
