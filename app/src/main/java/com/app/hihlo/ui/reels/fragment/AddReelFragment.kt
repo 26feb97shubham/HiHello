@@ -2879,26 +2879,3 @@ class AddReelFragment : Fragment() {
     }
 
 }
-    }
-
-    private fun uploadPost(mediaFiles: List<File>, thumbnail: File) {
-        val caption = binding.caption.text.toString()
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-        viewModel.hitAddPostApiMultipart(
-            token = authToken,
-            assetType = assetType,
-            caption = caption,
-            postHeightSize = UserPreference.selectedCropRatio,
-            thumbnailUrl = thumbnail,
-            mediaFiles = mediaFiles
-        )
-        // The S3 transfer is complete; the API request now runs in the activity-scoped ViewModel.
-        if (UserPreference.mediaUploadSource != "profile") {
-            (requireActivity() as? HomeActivity)?.popBackToHome()
-        }
-    }
-}
