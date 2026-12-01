@@ -2,6 +2,7 @@ package com.app.hihlo.ui.reels.view_model
 
 import android.util.Log
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.hihlo.model.common_response.CommonResponse
@@ -13,6 +14,14 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 class AddReelViewModel : ViewModel() {
+    private val homeUploadProgress = MutableLiveData<Int?>(null)
+
+    fun getHomeUploadProgress(): LiveData<Int?> = homeUploadProgress
+
+    fun updateHomeUploadProgress(progress: Int?) {
+        homeUploadProgress.postValue(progress?.coerceIn(0, 100))
+    }
+
     private val addReelLiveData = SingleLiveEvent<Resources<CommonResponse>>()
 
     fun getAddReelLiveData(): LiveData<Resources<CommonResponse>> {
@@ -67,6 +76,7 @@ class AddReelViewModel : ViewModel() {
                     ex.response()?.errorBody()?.string() ?: ex.message()
                 } else ex.localizedMessage
                 Log.e("Reel>>>", "Upload failed: $msg")
+                updateHomeUploadProgress(null)
                 addReelLiveData.postValue(Resources.error(msg, null))
                 //addReelLiveData.postValue(Resources.error(ex.localizedMessage, null))
             }
@@ -103,6 +113,7 @@ class AddReelViewModel : ViewModel() {
                     )
                 )
             } catch (ex: Exception) {
+                updateHomeUploadProgress(null)
                 addPostLiveData.postValue(Resources.error(ex.localizedMessage, null))
             }
         }
