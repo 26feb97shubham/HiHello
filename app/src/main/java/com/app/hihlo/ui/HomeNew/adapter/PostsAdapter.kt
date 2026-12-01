@@ -40,6 +40,33 @@ import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.app.hihlo.utils.LikeButtonSparkleHelper
 
 
+/**
+ * Shared media URL resolver for feed playback and page prefetch.
+ * Prefer HLS manifests so Media3 can request segments on demand.
+ */
+internal fun feedVideoUrlOf(post: Post): String? {
+    fun valid(value: String?): String? = value
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.substringBefore(",")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+    val mediaPlaybackUrls = post.media
+        ?.sortedBy { it.sort_order ?: 0 }
+        ?.mapNotNull { valid(it.playback_url) }
+        .orEmpty()
+
+    fun isHls(url: String) =
+        url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
+
+    return valid(post.playback_url)?.takeIf(::isHls)
+        ?: mediaPlaybackUrls.firstOrNull(::isHls)
+        ?: valid(post.playback_url)
+        ?: mediaPlaybackUrls.firstOrNull()
+        ?: valid(post.asset_url)
+}
+
 class PostsAdapter(
     private val actionListener: PostActionListener? = null,
     private val onPostClick: ((Post) -> Unit)? = null,
@@ -112,32 +139,7 @@ class PostsAdapter(
      * Prefer the server-generated HLS playback URL. Empty strings must not block
      * fallback to media-level playback_url or the original asset URL.
      */
-    private fun videoUrlOf(post: Post): String? {
-        fun valid(value: String?): String? = value
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?.substringBefore(",")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-
-        val mediaPlaybackUrls = post.media
-            ?.sortedBy { it.sort_order ?: 0 }
-            ?.mapNotNull { valid(it.playback_url) }
-            .orEmpty()
-
-        // Prefer HLS over progressive files even when the API returns both.
-        // Media3 then reads the manifest and requests the media segments on demand.
-        return sequenceOf(
-            valid(post.playback_url)?.takeIf { isHlsUrl(it) }
-        ).filterNotNull().firstOrNull()
-            ?: mediaPlaybackUrls.firstOrNull { isHlsUrl(it) }
-            ?: valid(post.playback_url)
-            ?: mediaPlaybackUrls.firstOrNull()
-            ?: valid(post.asset_url)
-    }
-
-    private fun isHlsUrl(url: String): Boolean =
-        url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
+    private fun videoUrlOf(post: Post): String? = feedVideoUrlOf(post)
 
     companion object {
         private const val TYPE_POST = 0
@@ -1126,7 +1128,7 @@ object FeedPlayer {
                 val url = post.playback_url?.trim()?.takeIf { it.isNotEmpty() }
                     ?: post.media?.sortedBy { it.sort_order ?: 0 }
                         ?.firstNotNullOfOrNull { it.playback_url?.trim()?.takeIf(String::isNotEmpty) }
-                url ?: videoUrlOf(post)
+                url ?: feedVideoUrlOf(post)
             }
             .distinct()
             .take(pageSize.coerceAtLeast(0))
