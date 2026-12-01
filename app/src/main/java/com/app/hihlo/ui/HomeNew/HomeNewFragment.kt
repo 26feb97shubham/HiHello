@@ -101,7 +101,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     private var isMediaUploaded: Int = -1
     private val viewModel: HomeViewModel by activityViewModels()
     private val viewModel2: UserPostListViewModel by viewModels()
-    private val addReelViewModel: AddReelViewModel by viewModels()
+    private val addReelViewModel: AddReelViewModel by activityViewModels()
     private lateinit var postAdapter: PostsAdapter
     private lateinit var storiesHeaderAdapter: StoriesHeaderAdapter
     private lateinit var concatAdapter: ConcatAdapter
@@ -150,6 +150,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         binding.swipeRefresh.finishRefresh()
 
         setObserver()
+        addReelViewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
+            storiesHeaderAdapter.updateUploadProgress(progress)
+        }
         onClick()
 
         if (viewModel.isHomeDataLoaded && viewModel.postsCache.isNotEmpty()) {
