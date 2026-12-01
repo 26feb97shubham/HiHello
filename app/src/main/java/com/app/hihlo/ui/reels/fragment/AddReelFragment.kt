@@ -1251,7 +1251,6 @@ class AddReelFragment : Fragment() {
 //        val height = (binding.pagerContainer.height / 2) * 2
 
         val durationMs = getVideoDuration(sourceUri)
-        showProgressPercentage(true)
 
         // Final uploaded video resolution.
         // Keep a fixed width and calculate height from the selected ratio.
@@ -2737,6 +2736,7 @@ class AddReelFragment : Fragment() {
     }
 
     private fun uploadImageToS3ForMultiPrepared(mediaFiles: List<File>) {
+        isBackgroundPostVideoUpload = true
         val uploadType = if (UserPreference.selectedMediaToUpload == "reel") "reel" else "post"
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(), LOGIN_DATA
@@ -2884,6 +2884,7 @@ class AddReelFragment : Fragment() {
 
 
     private fun uploadImage(imageFile: File, assetType: String) {
+        isBackgroundPostVideoUpload = true
         val uploadType = if (UserPreference.selectedMediaToUpload == "reel") "reel" else "post"
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(), LOGIN_DATA
@@ -2906,6 +2907,7 @@ class AddReelFragment : Fragment() {
 
 
     private fun uploadReel(mediaFiles: List<File>, caption: String, thumbnail: File) {
+        isBackgroundPostVideoUpload = true
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(), LOGIN_DATA
         )?.payload?.authToken.orEmpty()
@@ -2925,6 +2927,7 @@ class AddReelFragment : Fragment() {
     }
 
     private fun uploadPost(mediaFiles: List<File>, thumbnail: File = File("")) {
+        isBackgroundPostVideoUpload = true
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(), LOGIN_DATA
         )?.payload?.authToken.orEmpty()
