@@ -60,15 +60,17 @@ class AddReelViewModel : ViewModel() {
         addReelLiveData.postValue(Resources.loading(null))
         viewModelScope.launch {
             try {
+                val response = ApiRepository().addReelApiMultiPart(
+                    token,
+                    assetType,
+                    caption,
+                    thumbnail,
+                    mediaFiles
+                )
+                updateHomeUploadProgress(100)
                 addReelLiveData.postValue(
                     Resources.success(
-                        ApiRepository().addReelApiMultiPart(
-                            token,
-                            assetType,
-                            caption,
-                            thumbnail,
-                            mediaFiles
-                        )
+                        response
                     )
                 )
             } catch (ex: Exception) {
@@ -100,16 +102,18 @@ class AddReelViewModel : ViewModel() {
         addPostLiveData.postValue(Resources.loading(null))
         viewModelScope.launch {
             try {
+                val response = ApiRepository().addPostApiMultiPart(
+                    token,
+                    assetType,
+                    caption,
+                    postHeightSize,
+                    thumbnailUrl,
+                    mediaFiles
+                )
+                updateHomeUploadProgress(100)
                 addPostLiveData.postValue(
                     Resources.success(
-                        ApiRepository().addPostApiMultiPart(
-                            token,
-                            assetType,
-                            caption,
-                            postHeightSize,
-                            thumbnailUrl,
-                            mediaFiles
-                        )
+                        response
                     )
                 )
             } catch (ex: Exception) {
