@@ -156,14 +156,19 @@ class HomeActivity : BaseActivity<ActivityHomeBinding>(), ScrollDirectionListene
         when (navController.currentDestination?.id) {
             R.id.homeNewFragment -> {
                 if (deltaX > 0f) {
+                    // Hidden Create destination sits immediately before Home.
                     startActivityForResult(Intent(this, CreateCameraActivity::class.java), CREATE_CAMERA_REQUEST)
                 } else {
-                    reelsClick()
+                    chatClick()
                 }
                 return true
             }
+            R.id.chatListFragment -> {
+                if (deltaX > 0f) homeClick() else reelsClick()
+                return true
+            }
             R.id.reelsFragment -> {
-                if (deltaX > 0f) homeClick() else searchClick()
+                if (deltaX > 0f) chatClick() else searchClick()
                 return true
             }
             R.id.searchNewFragment -> {
