@@ -511,15 +511,14 @@ class PlayStatusActivity : AppCompatActivity() {
                             resource.copy(Bitmap.Config.ARGB_8888, false)
                         } else resource
 
-                        // Automatically crop baked-in black letterbox borders if present
-                        val cleanBitmap = cropLetterboxBorders(softwareBitmap)
-
-                        binding.storyImage.adjustViewBounds = true
+                        // Preserve the exact media framing chosen when the Status was created.
+                        // Do not auto-crop black borders or zoom into the uploaded image.
+                        binding.storyImage.adjustViewBounds = false
                         binding.storyImage.scaleType = ImageView.ScaleType.FIT_CENTER
-                        binding.storyImage.setImageBitmap(cleanBitmap)
+                        binding.storyImage.setImageBitmap(softwareBitmap)
 
-                        // Apply top-to-bottom color gradient background from the clean image
-                        applyColorGradientBackground(cleanBitmap)
+                        // Keep the surrounding story background consistent with the original media.
+                        applyColorGradientBackground(softwareBitmap)
                     }
 
                     override fun onLoadCleared(placeholder: Drawable?) {}
