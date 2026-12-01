@@ -1311,22 +1311,11 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             adapter.currentViewHolder?.showThumbnail()
 
             //added later commented upside
-            val isHls = validUrl.substringBefore('?').substringBefore('#')
-                .endsWith(".m3u8", ignoreCase = true)
-            val mediaItem = MediaItem.Builder()
-                .setUri(validUrl)
-                .apply {
-                    if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                }
-                .build()
             val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-            val mediaSource = if (isHls) {
-                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(cacheFactory)
-                    .setAllowChunklessPreparation(true)
-                    .createMediaSource(mediaItem)
-            } else {
-                ProgressiveMediaSource.Factory(cacheFactory).createMediaSource(mediaItem)
-            }
+            val mediaSource = com.app.hihlo.utils.VideoStreamingSourceFactory.create(
+                url = validUrl,
+                dataSourceFactory = cacheFactory
+            )
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
 
