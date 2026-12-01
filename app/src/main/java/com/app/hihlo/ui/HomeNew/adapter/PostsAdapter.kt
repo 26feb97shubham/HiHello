@@ -1096,7 +1096,7 @@ object FeedPlayer {
         slot.player.repeatMode = Player.REPEAT_MODE_ONE
         if (slot.url != url) load(slot, url, startPositionMs)
         active = slot
-        if (pagePrefetchQueue.isNotEmpty()) {
+        if (pagePrefetchQueue.isNotEmpty() && pagePrefetchListener == null) {
             prefetchNextPageVideo(context.applicationContext, pagePrefetchGeneration)
         }
         return slot.player
