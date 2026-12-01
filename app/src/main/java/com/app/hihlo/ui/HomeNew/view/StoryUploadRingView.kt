@@ -35,6 +35,16 @@ class StoryUploadRingView @JvmOverloads constructor(
         strokeWidth = this@StoryUploadRingView.strokeWidth
         color = 0x55333333
     }
+    private val progressTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 12f * density
+        typeface = android.graphics.Typeface.create(
+            android.graphics.Typeface.DEFAULT,
+            android.graphics.Typeface.BOLD
+        )
+        setShadowLayer(2f * density, 0f, 1f * density, 0xCC000000.toInt())
+    }
     private var currentProgress = 0f
     private var progressAnimator: ValueAnimator? = null
     init {
@@ -100,6 +110,11 @@ class StoryUploadRingView @JvmOverloads constructor(
         paint.shader = shader
         canvas.drawArc(bounds, -90f, 360f * (currentProgress / 100f), false, paint)
         paint.shader = null
+
+        // Keep the upload percentage centered over the avatar, inside the ring.
+        val percentageText = "${currentProgress.toInt().coerceIn(0, 100)}%"
+        val textBaseline = cy - (progressTextPaint.ascent() + progressTextPaint.descent()) / 2f
+        canvas.drawText(percentageText, cx, textBaseline, progressTextPaint)
     }
 
     override fun onDetachedFromWindow() {
