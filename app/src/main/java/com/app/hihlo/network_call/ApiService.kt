@@ -88,7 +88,7 @@ interface ApiService {
     suspend fun getHomeData(
         @Header("Authorization") token: String,
         @Query("page") page: String? = null,
-        @Query("pageSize") limit: String? = null,
+        @Query("limit") limit: String? = null,
         @Query("genderId") genderId: String? = null,
     ): HomeResponse
 
