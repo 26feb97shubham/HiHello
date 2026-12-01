@@ -100,10 +100,10 @@ android {
             // No suffix — keeps the existing com.app.hihlo / com.app.hihlo.beta IDs
             buildConfigField("Boolean", "USE_BUNNY", "false")
             buildConfigField("String",  "BUNNY_LIBRARY_ID",       "\"\"")
-            buildConfigField("String", "BUNNY_STREAM_API_KEY", "\"\"\"")
+            buildConfigField("String", "BUNNY_STREAM_API_KEY", "\"\"")
             buildConfigField("String",  "BUNNY_STREAM_CDN",       "\"\"")
             buildConfigField("String",  "BUNNY_STORAGE_ZONE",     "\"\"")
-            buildConfigField("String", "BUNNY_STORAGE_API_KEY", "\"\"\"")
+            buildConfigField("String", "BUNNY_STORAGE_API_KEY", "\"\"")
             buildConfigField("String",  "BUNNY_STORAGE_CDN",      "\"\"")
         }
 
@@ -115,11 +115,11 @@ android {
             buildConfigField("Boolean", "USE_BUNNY", "true")
             // Bunny Stream — Library 742542
             buildConfigField("String", "BUNNY_LIBRARY_ID",     "\"742542\"")
-            buildConfigField("String", "BUNNY_STREAM_API_KEY", "\"\"\"")
+            buildConfigField("String", "BUNNY_STREAM_API_KEY", "\"\"")
             buildConfigField("String", "BUNNY_STREAM_CDN",     "\"vz-001c4556-1c0.b-cdn.net\"")
             // Bunny Storage — Zone: hihlo
             buildConfigField("String", "BUNNY_STORAGE_ZONE",    "\"hihlo\"")
-            buildConfigField("String", "BUNNY_STORAGE_API_KEY", "\"\"\"")
+            buildConfigField("String", "BUNNY_STORAGE_API_KEY", "\"\"")
             buildConfigField("String", "BUNNY_STORAGE_CDN",     "\"hihlo.b-cdn.net\"")
         }
     }
