@@ -126,7 +126,13 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
                 player.prepare()
                 player.playWhenReady = false
             }
+            binding.previewVideoView.setOnClickListener {
+                previewPlayer?.let { player ->
+                    player.playWhenReady = !player.playWhenReady
+                }
+            }
         } else {
+            binding.previewVideoView.setOnClickListener(null)
             Glide.with(requireContext()).load(file).into(binding.selectedImageView)
         }
     }
