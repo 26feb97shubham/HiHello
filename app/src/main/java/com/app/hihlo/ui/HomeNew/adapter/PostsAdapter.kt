@@ -1154,12 +1154,23 @@ object FeedPlayer {
                     }
                     prefetchNextPageVideo(context, generation)
                 }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    slot.player.removeListener(this)
+                    synchronized(this@FeedPlayer) {
+                        if (pagePrefetchListener === this) {
+                            pagePrefetchListener = null
+                            pagePrefetchSlot = null
+                        }
+                    }
+                    prefetchNextPageVideo(context, generation)
+                }
             }
             pagePrefetchListener = listener
             slot.player.playWhenReady = false
             slot.player.repeatMode = Player.REPEAT_MODE_OFF
-            load(slot, nextUrl, 0L)
             slot.player.addListener(listener)
+            load(slot, nextUrl, 0L)
         }
     }
 
