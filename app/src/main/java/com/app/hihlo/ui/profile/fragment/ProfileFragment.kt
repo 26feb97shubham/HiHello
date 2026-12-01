@@ -116,7 +116,7 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
     private var selectedMediaType: String = "I"
     private var selectedBottomSheetType = ""
     private val viewModel2: HomeViewModel by activityViewModels()
-    private val addReelViewModel: AddReelViewModel by viewModels()
+    private val addReelViewModel: AddReelViewModel by activityViewModels()
 
     private var forceMyProfileMediaRefresh = false
     private var forceOtherProfileMediaRefresh = false
@@ -1453,139 +1453,33 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
         })
     }*/
 
-    private fun uploadImage(imageFile: File, assetType: String, uploadType: String = selectedBottomSheetType) {
+    /**
+     * Profile uploads use the same single-upload background pipeline as Home.
+     * The media is uploaded once, then its storage URL is sent to the create API.
+     */
+    private fun uploadImage(
+        imageFile: File,
+        assetType: String,
+        uploadType: String = selectedBottomSheetType
+    ) {
+        val context = context ?: return
+        val authToken = "Bearer " + Preferences
+            .getCustomModelPreference<LoginResponse>(context, LOGIN_DATA)
+            ?.payload?.authToken.orEmpty()
         val caption = RTVariable.HEADLINE_CAPTION
         RTVariable.HEADLINE_CAPTION = ""
-        val authToken = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
-            requireContext(), LOGIN_DATA
-        )?.payload?.authToken
 
-        fun proceedUpload(thumbnailUrl: String?, coverFile: File) {
-            showProgressPercentage(true)
-            UploaderFactory.create(requireContext()).upload(
-                file = imageFile,
-                assetType = assetType,
-                uploadType = uploadType,
-                onProgress = { pct ->
-                    activity?.runOnUiThread {
-                        progressPercentageDialog?.uploadPercentageChange(pct)
-                    }
-                },
-                onSuccess = { mediaUrl ->
-                    activity?.runOnUiThread {
-                        showProgressPercentage(false)
-                        if (assetType == "V" && !thumbnailUrl.isNullOrEmpty()) {
-                            com.app.hihlo.utils.CoverPhotoCache.saveCover(requireContext(), mediaUrl, thumbnailUrl)
-                        }
-                        val postRequest = AddPostRequest(
-                            assetUrl = mediaUrl,
-                            assetType = assetType,
-                            caption = caption,
-                            postHeightSize = 1,
-                            thumbnail = thumbnailUrl
-                        ).apply {
-                            setAllThumbnailFields(thumbnailUrl)
-                        }
-                        when (uploadType) {
-                            "reel" -> uploadReel(listOf(imageFile),caption,coverFile)
-                            "post" -> uploadPost(listOf(imageFile),caption,coverFile)
-                            else -> uploadStory(listOf(imageFile), caption)
-
-                        }
-                    }
-                },
-                onError = { ex ->
-                    activity?.runOnUiThread {
-                        showProgressPercentage(false)
-                        Log.e("ProfileFragment", "Upload error", ex)
-                        Toast.makeText(requireContext(), "Upload failed: ${ex.message}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            )
-        }
-
-        // Video: thumbnail as before.
-        // Image: thumbnail only for reel / post (not story).
-        val needsImageThumb = assetType == "I" && (uploadType == "reel" || uploadType == "post")
-        if (assetType == "V" || needsImageThumb) {
-            val coverFile = if (assetType == "I") {
-                ImageThumbnailUtils.createImageThumbnail(requireContext(), imageFile)
-            } else {
-                // Video: user-picked cover, else frame extracted from video
-                val coverPath = RTVariable.COVER_PHOTO_PATH
-                if (coverPath.isNotEmpty() && File(coverPath).exists()) {
-                    File(coverPath)
-                } else {
-                    MediaUtils.extractVideoThumbnail(requireContext(), imageFile)
-                }
-            }
-
-            if (coverFile != null && coverFile.exists()) {
-                val savedCoverPath = coverFile.absolutePath
-                showProgressPercentage(true)
-                UploaderFactory.create(requireContext()).upload(
-                    file = coverFile,
-                    assetType = "I",
-                    uploadType = uploadType,
-                    onProgress = {},
-                    onSuccess = { thumbUrl ->
-                        RTVariable.COVER_PHOTO_PATH = ""
-                        com.app.hihlo.utils.CoverPhotoCache.saveCover(requireContext(), imageFile.absolutePath, thumbUrl, savedCoverPath)
-                        proceedUpload(thumbUrl, coverFile)
-                    },
-                    onError = {
-                        proceedUpload(null, File(""))
-                    }
-                )
-                return
-            }
-        }
-
-        proceedUpload(null, File(""))
-    }
-    private fun uploadStory(mediaFiles: List<File>, caption: String) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-        viewModel2.hitAddStoryDataApiMultiPart(
+        addReelViewModel.enqueueBackgroundUpload(
+            context = context,
             token = authToken,
+            uploadType = uploadType,
             assetType = assetType,
             caption = caption,
-            mediaFiles = mediaFiles
-        )
-
-    }
-    private fun uploadReel(mediaFiles: List<File>, caption: String, thumbnail: File) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-        addReelViewModel.hitAddReelApiMultipart(
-            token = authToken,
-            assetType = assetType,
-            caption = caption,
-            thumbnail=thumbnail,
-            mediaFiles = mediaFiles
-        )
-
-    }
-    private fun uploadPost(mediaFiles: List<File>, caption: String, thumbnail: File) {
-        val authToken = "Bearer " + Preferences
-            .getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)
-            ?.payload?.authToken
-
-        val assetType = MultipartUtils.resolveAssetType(mediaFiles)
-
-        addReelViewModel.hitAddPostApiMultipart(
-            token = authToken,
-            assetType = assetType,
-            caption = caption,
-            postHeightSize = UserPreference.selectedCropRatio,
-            thumbnailUrl= thumbnail,
-            mediaFiles = mediaFiles
+            mediaFiles = listOf(imageFile),
+            postHeightSize = UserPreference.selectedCropRatio
         )
     }
+
     private fun checkGalleryPermissionAndPick(mediaType: String) {
         selectedMediaType = mediaType
 
