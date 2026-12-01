@@ -7,12 +7,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.hihlo.model.add_post.request.AddPostRequest
-import com.app.hihlo.model.add_story.request.AddStoryRequest
 import com.app.hihlo.model.add_story_model.AddStoryResponse
 import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.network_call.repository.ApiRepository
-import com.app.hihlo.upload.MediaUploader
-import com.app.hihlo.upload.UploaderFactory
 import com.app.hihlo.utils.BackendMediaConverter
 import com.app.hihlo.utils.MultipartUtils
 import com.app.hihlo.utils.ImageThumbnailUtils
@@ -20,13 +17,16 @@ import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+
+private object MediaUploadProcessScope {
+    // Process-scoped: continues when the media Activity/fragment is closed.
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+}
 
 class AddReelViewModel : ViewModel() {
     private val homeUploadProgress = MutableLiveData<Int?>(null)
@@ -80,7 +80,7 @@ class AddReelViewModel : ViewModel() {
         }
         updateHomeUploadProgress(0)
 
-        viewModelScope.launch {
+        MediaUploadProcessScope.scope.launch {
             try {
                 val normalizedFiles = files.map { file ->
                     BackendMediaConverter.normalize(appContext, file, isVideo = MultipartUtils.isVideo(file))
