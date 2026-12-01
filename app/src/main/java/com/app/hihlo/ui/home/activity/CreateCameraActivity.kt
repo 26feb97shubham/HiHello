@@ -388,6 +388,7 @@ class CreateCameraActivity : AppCompatActivity() {
         const val EXTRA_MEDIA_URI = "create_media_uri"
         const val EXTRA_MODE = "create_mode"
         const val EXTRA_MEDIA_TYPE = "create_media_type"
-        private const val STUDIO_REQUEST = 9021\n        const val MODE_POST = "post"
+        private const val STUDIO_REQUEST = 9021
+        const val MODE_POST = "post"
     }
 }
