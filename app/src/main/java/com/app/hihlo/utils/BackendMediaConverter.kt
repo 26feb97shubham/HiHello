@@ -30,7 +30,6 @@ import kotlin.coroutines.resumeWithException
 @OptIn(UnstableApi::class)
 object BackendMediaConverter {
     private val acceptedImage = setOf("jpg", "jpeg", "png", "webp", "gif")
-    private val acceptedVideo = setOf("mp4", "mov", "qt", "webm", "m4v")
 
     suspend fun normalize(context: Context, source: File, isVideo: Boolean): File {
         require(source.exists() && source.isFile && source.length() > 0L) {
@@ -38,7 +37,7 @@ object BackendMediaConverter {
         }
         val ext = source.extension.lowercase(Locale.ROOT)
         if (isVideo) {
-            if (ext in acceptedVideo) return source
+            // Normalize all video containers/codecs to MP4/H.264/AAC.
             return transcodeVideo(context, source)
         }
         if (ext in acceptedImage) return source
