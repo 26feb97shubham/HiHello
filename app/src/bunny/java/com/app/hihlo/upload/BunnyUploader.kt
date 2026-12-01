@@ -1,7 +1,6 @@
 package com.app.hihlo.upload
 
 import android.content.Context
-import android.media.MediaMetadata
 import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
