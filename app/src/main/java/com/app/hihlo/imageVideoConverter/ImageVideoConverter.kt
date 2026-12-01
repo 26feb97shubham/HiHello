@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
 import androidx.cardview.widget.CardView
 import com.app.hihlo.utils.MediaUtils
+import com.app.hihlo.utils.HomeUploadProgressStore
 import com.app.hihlo.utils.RTVariable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatButton
@@ -184,6 +185,9 @@ class ImageVideoConverter : AppCompatActivity() {
     private var mediaThumbnailBitmap: android.graphics.Bitmap? = null
     private var videoConvertingPercentageDialog: VideoConvertingPercentageDialog? = null
     private var renderThread: HandlerThread? = null
+    private var homeProgressStarted = false
+    private var mediaExportCompleted = false
+    private var conversionProgressRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -2359,6 +2363,8 @@ class ImageVideoConverter : AppCompatActivity() {
 
     private fun startAndAutoSaveVideo(durationMs: Long) {
         showVideoConvertingPercentage(true)
+        homeProgressStarted = true
+        HomeUploadProgressStore.update(0)
         // Record only the inner crop frame (16dp inset from each side of mediaContainer).
         // This ensures the exported video matches exactly what the white frame shows.
         val insetPx = (16f * resources.displayMetrics.density).toInt()
@@ -2400,6 +2406,24 @@ class ImageVideoConverter : AppCompatActivity() {
         isRecording = true
         tvShare.isEnabled = false
         tvShare.text = "Converting"
+
+        // Report actual rendered timeline progress to the process-wide Home state.
+        // Home is below this editor Activity and receives the latest value on resume.
+        var lastReportedPercent = -1
+        val progressRunnable = object : Runnable {
+            override fun run() {
+                if (!isRecording) return
+                val renderedPositionMs = ((player?.currentPosition ?: trimStartMs) - trimStartMs).coerceAtLeast(0L)
+                val percent = (renderedPositionMs * 45L / durationMs.coerceAtLeast(1L)).toInt().coerceIn(0, 45)
+                if (percent != lastReportedPercent) {
+                    lastReportedPercent = percent
+                    HomeUploadProgressStore.update(percent)
+                }
+                progressHandler.postDelayed(this, 250L)
+            }
+        }
+        conversionProgressRunnable = progressRunnable
+        progressHandler.post(progressRunnable)
 
         val recordingSurface = mediaRecorder!!.surface
         renderThread = HandlerThread("VideoRenderThread")
@@ -2508,6 +2532,8 @@ class ImageVideoConverter : AppCompatActivity() {
     private fun stopVideoRecording(videoFile: File, originalDurationMs: Long) {
         if (!isRecording) return
         isRecording = false
+        conversionProgressRunnable?.let { progressHandler.removeCallbacks(it) }
+        HomeUploadProgressStore.update(48)
         renderThread?.quitSafely()
         renderThread = null
 
@@ -2640,6 +2666,7 @@ class ImageVideoConverter : AppCompatActivity() {
             val contentUri = FileProvider.getUriForFile(this, authority, videoFile)
             savedUri = contentUri
             mediaType = "video"
+            if (homeProgressStarted) HomeUploadProgressStore.update(50)
             recordingTriggered = false
             showVideoConvertingPercentage(false)
             tvShare.isEnabled = true
@@ -2735,6 +2762,10 @@ class ImageVideoConverter : AppCompatActivity() {
     }
 
     fun finalizeData() {
+        if (isVideoMedia && homeProgressStarted) {
+            mediaExportCompleted = true
+            HomeUploadProgressStore.update(50)
+        }
         if (selectedCoverBitmap != null) {
             try {
                 val coverFile = File(cacheDir, "cover_HiHlo_${System.currentTimeMillis()}.jpg")
@@ -3138,6 +3169,8 @@ class ImageVideoConverter : AppCompatActivity() {
             e.printStackTrace()
         }
         cleanupRecorder()
+        conversionProgressRunnable?.let { progressHandler.removeCallbacks(it) }
+        if (homeProgressStarted && !mediaExportCompleted) HomeUploadProgressStore.update(null)
         showVideoConvertingPercentage(false)
     }
 
