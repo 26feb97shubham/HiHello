@@ -239,6 +239,7 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
         if (storyList[position].asset_type != "V") holder?.bind(storyList[position], position)
 
         adapter.setCurrentVisibleHolder(holder)
+        adapter.preloadNextStory(position)
     }
 
 
