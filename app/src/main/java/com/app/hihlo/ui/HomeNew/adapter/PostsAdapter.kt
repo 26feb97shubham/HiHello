@@ -1131,7 +1131,19 @@ object FeedPlayer {
         urls.forEach { url ->
             if (slots?.any { it.url == url } != true) pagePrefetchQueue.addLast(url)
         }
-        prefetchNextPageVideo(context.applicationContext, pagePrefetchGeneration)
+        val appContext = context.applicationContext
+        val generation = pagePrefetchGeneration
+        // Player/cache initialization is prepared off the UI thread; ExoPlayer
+        // instances are created back on the main looper.
+        executor.execute {
+            factory(appContext)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (generation == pagePrefetchGeneration) {
+                    ensureSlots(appContext)
+                    prefetchNextPageVideo(appContext, generation)
+                }
+            }
+        }
     }
 
     private fun prefetchNextPageVideo(context: Context, generation: Int) {
