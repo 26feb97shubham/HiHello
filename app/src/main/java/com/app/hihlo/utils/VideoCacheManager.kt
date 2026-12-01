@@ -18,10 +18,11 @@ import java.io.File
 @UnstableApi
 object VideoCacheManager {
 
-    private const val MAX_CACHE_SIZE = 100L * 1024 * 1024 // 100 MB
+    private const val MAX_CACHE_SIZE = 200L * 1024 * 1024 // Shared home/reels segment cache
 
     private var simpleCache: SimpleCache? = null
 
+    @Synchronized
     fun getCache(context: Context): SimpleCache {
         if (simpleCache == null) {
             val cacheDir = File(context.cacheDir, "video_cache")
@@ -36,7 +37,7 @@ object VideoCacheManager {
         return simpleCache!!
     }
 
-    fun buildCacheDataSource(context: Context): DataSource.Factory {
+    fun buildCacheDataSource(context: Context): CacheDataSource.Factory {
         val cache = getCache(context)
         val upstreamFactory = DefaultDataSource.Factory(context)
         return CacheDataSource.Factory()
