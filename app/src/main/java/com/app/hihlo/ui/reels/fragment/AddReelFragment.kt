@@ -1232,7 +1232,11 @@ class AddReelFragment : Fragment() {
             sourceViewHeight = playerView.height,
             colorMatrix = activeColorMatrix?.copyOf(),
             postHeightSize = UserPreference.selectedCropRatio,
-            uploadType = if (UserPreference.selectedMediaToUpload == "reel") "reel" else "post"
+            uploadType = when (UserPreference.selectedMediaToUpload) {
+                "reel" -> "reel"
+                "status", "story" -> "status"
+                else -> "post"
+            }
         )
 
         // No converting/editor screen. The Activity-scoped ViewModel owns the render
