@@ -37,6 +37,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import com.app.hihlo.R
@@ -76,6 +77,9 @@ class SecondStoryFragment : Fragment() {
     private val delayMillis = 6000L // 6 seconds
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var exoPlayer: ExoPlayer
+    // Warms only the next story's initial playable data into the shared cache.
+    private var storyPreloader: ExoPlayer? = null
+    private var preloadingStoryUrl: String? = null
     private val viewModel: NewStoryViewModel by viewModels()
     private var isKeyboardVisible = false
     private var lastInsets: WindowInsetsCompat? = null
@@ -395,6 +399,62 @@ class SecondStoryFragment : Fragment() {
                 StorySeen(storyId = story.id.toString())
             )
         }
+        preloadNextStoryChunks(position + 1)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun preloadNextStoryChunks(position: Int) {
+        val nextStory = storyList.getOrNull(position)
+        val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
+            ?.let { it.playback_url?.takeIf { url -> url.isNotBlank() } ?: it.asset_url }
+            ?.takeIf { it.isNotBlank() }
+        if (nextUrl == null) {
+            releaseStoryPreloader()
+            return
+        }
+
+        val validUrl = if (!nextUrl.startsWith("http://") && !nextUrl.startsWith("https://")) "https://$nextUrl" else nextUrl
+        if (preloadingStoryUrl == validUrl) return
+        releaseStoryPreloader()
+        if (!isAdded) return
+
+        val shortBufferLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1_000, 3_000, 250, 500)
+            .build()
+        val player = ExoPlayer.Builder(requireContext())
+            .setLoadControl(shortBufferLoadControl)
+            .build()
+        storyPreloader = player
+        preloadingStoryUrl = validUrl
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY && storyPreloader === player) {
+                    releaseStoryPreloader()
+                }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                Log.w("StoryPreload", "Next story warm-up failed: ${error.message}")
+                if (storyPreloader === player) releaseStoryPreloader()
+            }
+        })
+
+        try {
+            val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
+            player.setMediaSource(VideoStreamingSourceFactory.create(validUrl, cacheFactory))
+            player.prepare()
+            player.playWhenReady = false
+        } catch (error: Exception) {
+            Log.w("StoryPreload", "Unable to warm next story: ${error.message}")
+            releaseStoryPreloader()
+        }
+    }
+
+    private fun releaseStoryPreloader() {
+        val player = storyPreloader
+        storyPreloader = null
+        preloadingStoryUrl = null
+        player?.release()
     }
 
     private fun navigateToNextStory(forward: Boolean) {
@@ -450,6 +510,7 @@ class SecondStoryFragment : Fragment() {
     override fun onDestroyView() {
         navigationJob.cancel()
         stopSeekBar()
+        releaseStoryPreloader()
         try {
             if (::exoPlayer.isInitialized) {
                 exoPlayer.stop()
@@ -557,6 +618,8 @@ class SecondStoryFragment : Fragment() {
         exoPlayer.clearMediaItems()
         exoPlayer.seekTo(0)
         val validUrl = if (!videoUrl.startsWith("http://") && !videoUrl.startsWith("https://")) "https://$videoUrl" else videoUrl
+        // Keep the prefetched byte ranges/segments; release only the warm-up player.
+        if (preloadingStoryUrl == validUrl) releaseStoryPreloader()
         val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
         val mediaSource = VideoStreamingSourceFactory.create(
             url = validUrl,
