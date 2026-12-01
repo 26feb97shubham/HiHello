@@ -24,8 +24,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.media3.transformer.BitmapOverlay
-import androidx.media3.transformer.OverlayEffect
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.EditedMediaItem
@@ -42,6 +42,7 @@ import java.io.FileOutputStream
  * Local creator workspace. Preview tools are non-destructive; publishing hands the
  * original media to the app's existing upload/editor flow.
  */
+@androidx.media3.common.util.UnstableApi
 class CreatorStudioActivity : AppCompatActivity() {
     private lateinit var mediaUri: Uri
     private var mediaType = "I"
@@ -463,15 +464,15 @@ class CreatorStudioActivity : AppCompatActivity() {
                             .setEffects(Effects(emptyList(), listOf(overlayEffect)))
                             .build()
                         val videoSequence = EditedMediaItemSequence.Builder(listOf(editedVideo)).build()
-                        val compositionBuilder = Composition.Builder(videoSequence)
+                        val sequences = mutableListOf(videoSequence)
                         musicUri?.let { audioUri ->
                             val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(audioUri))
                                 .setRemoveVideo(true)
                                 .build()
                             val musicSequence = EditedMediaItemSequence.Builder(listOf(musicItem)).build()
-                            compositionBuilder.addSequence(musicSequence)
+                            sequences.add(musicSequence)
                         }
-                        val composition = compositionBuilder.build()
+                        val composition = Composition.Builder(sequences).build()
                         val exportTransformer = Transformer.Builder(this)
                             .addListener(object : Transformer.Listener {
                                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
