@@ -2978,7 +2978,11 @@ class AddReelFragment : Fragment() {
             thumbnail = thumbnail,
             mediaFiles = mediaFiles
         )
-
+        // The S3 transfer is complete; the API request now runs in the activity-scoped ViewModel.
+        // Return to Home without tying the request to this editor's view lifecycle.
+        if (UserPreference.mediaUploadSource != "profile") {
+            (requireActivity() as? HomeActivity)?.popBackToHome()
+        }
     }
 
     private fun uploadPost(mediaFiles: List<File>, thumbnail: File) {
@@ -2996,7 +3000,9 @@ class AddReelFragment : Fragment() {
             thumbnailUrl = thumbnail,
             mediaFiles = mediaFiles
         )
-
-
+        // The S3 transfer is complete; the API request now runs in the activity-scoped ViewModel.
+        if (UserPreference.mediaUploadSource != "profile") {
+            (requireActivity() as? HomeActivity)?.popBackToHome()
+        }
     }
 }
