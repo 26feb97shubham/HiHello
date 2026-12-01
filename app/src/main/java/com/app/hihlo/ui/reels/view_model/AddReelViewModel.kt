@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.model.add_post.request.AddPostRequest
 import com.app.hihlo.network_call.repository.ApiRepository
+import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
 import kotlinx.coroutines.launch
@@ -68,6 +69,7 @@ class AddReelViewModel : ViewModel() {
                     mediaFiles
                 )
                 updateHomeUploadProgress(100)
+                RTVariable.IS_MEDIA_UPLOADED = true
                 addReelLiveData.postValue(
                     Resources.success(
                         response
@@ -111,6 +113,7 @@ class AddReelViewModel : ViewModel() {
                     mediaFiles
                 )
                 updateHomeUploadProgress(100)
+                RTVariable.IS_MEDIA_UPLOADED = true
                 addPostLiveData.postValue(
                     Resources.success(
                         response
