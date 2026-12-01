@@ -255,8 +255,16 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(requireContext())
+            .setInitialBitrateEstimate(1_500_000L)
+            .build()
         exoPlayer = ExoPlayer.Builder(requireContext())
+            .setBandwidthMeter(bandwidthMeter)
             .setLoadControl(loadControl)
+            .build()
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setMaxVideoBitrate(2_500_000)
             .build()
         exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
         Log.i("TAG", "initView: " + currentReelsList)
