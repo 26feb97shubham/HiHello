@@ -133,7 +133,9 @@ class NewStoryPagerAdapter(
                     storySeekBar.isVisible = false
 
                     stopSeekBar() // Just in case
-                    setupPlayer(otherStoryData.asset_url ?: "", binding)
+                    val playbackUrl = otherStoryData.playback_url?.takeIf { it.isNotBlank() }
+                        ?: otherStoryData.asset_url.orEmpty()
+                    setupPlayer(playbackUrl, binding)
                 }
 //                sideOptions.setOnClickListener {
 //                    listener.onSideOptionClicked()
@@ -289,7 +291,9 @@ class NewStoryPagerAdapter(
                 storySeekBar.isVisible = false
 
                 stopSeekBar()
-                setupPlayer(story.asset_url ?: "", binding)
+                val playbackUrl = story.playback_url?.takeIf { it.isNotBlank() }
+                    ?: story.asset_url.orEmpty()
+                setupPlayer(playbackUrl, binding)
             }
 
         }
