@@ -151,6 +151,19 @@ class AddReelFragment : Fragment() {
         setObserver()
         CommonUtils.touchHideKeyBoard(view, requireActivity())
 
+        // Keep horizontal multi-photo paging responsive inside the vertical ScrollView.
+        // The pager owns gestures that start on its surface so slight diagonal movement
+        // does not get intercepted as a vertical scroll by the parent.
+        binding.imageViewPager.setOnTouchListener { pager, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    pager.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    pager.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+
         binding.caption.movementMethod = ScrollingMovementMethod.getInstance()
         binding.caption.setOnTouchListener { v, event ->
             v.parent.requestDisallowInterceptTouchEvent(true)
