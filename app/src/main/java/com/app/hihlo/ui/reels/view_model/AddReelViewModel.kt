@@ -16,6 +16,7 @@ import com.app.hihlo.utils.MultipartUtils
 import com.app.hihlo.utils.ImageThumbnailUtils
 import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.RTVariable
+import com.app.hihlo.utils.HomeUploadProgressStore
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
 import kotlinx.coroutines.CoroutineScope
@@ -30,10 +31,9 @@ private object MediaUploadProcessScope {
 }
 
 class AddReelViewModel : ViewModel() {
-    private val homeUploadProgress = MutableLiveData<Int?>(null)
-    fun getHomeUploadProgress(): LiveData<Int?> = homeUploadProgress
+    fun getHomeUploadProgress(): LiveData<Int?> = HomeUploadProgressStore.liveData()
     fun updateHomeUploadProgress(progress: Int?) {
-        homeUploadProgress.postValue(progress?.coerceIn(0, 100))
+        HomeUploadProgressStore.update(progress)
     }
 
     private val addReelLiveData = SingleLiveEvent<Resources<CommonResponse>>()
@@ -153,11 +153,16 @@ class AddReelViewModel : ViewModel() {
             "reel" -> addReelLiveData.postValue(Resources.loading(null))
             else -> addPostLiveData.postValue(Resources.loading(null))
         }
-        updateHomeUploadProgress(0)
+        // Keep progress reported by the media editor; do not reset it when the
+        // upload Activity starts. This state is shared with Home across Activities.
+        if (HomeUploadProgressStore.current() == null) updateHomeUploadProgress(0)
 
         MediaUploadProcessScope.scope.launch {
             try {
-                val safeProgressStart = progressStart.coerceIn(0, 80)
+                val safeProgressStart = maxOf(
+                    progressStart.coerceIn(0, 80),
+                    HomeUploadProgressStore.current() ?: 0
+                )
                 val uploadStart = (safeProgressStart + 12).coerceAtMost(92)
                 updateHomeUploadProgress(safeProgressStart)
                 val normalizedFiles = files.mapIndexed { index, file ->
