@@ -869,8 +869,7 @@ class AddReelFragment : Fragment() {
                 val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
                 if (shouldReturnHome) uploadHomeActivity?.popBackToHome()
 
-                Handler(Looper.getMainLooper()).post uploadTask@{
-                if (!isAdded && !::binding.isInitialized) return@uploadTask
+                Handler(Looper.getMainLooper()).postDelayed({
                 val mediaList = UserPreference.selectedMediaList
                 if (mediaList.size <= 1) {
                     // Single upload (Image or Video)
@@ -980,7 +979,7 @@ class AddReelFragment : Fragment() {
                         ).show()
                     }
                 }
-                }
+            }, 50L)
 
             }
 
