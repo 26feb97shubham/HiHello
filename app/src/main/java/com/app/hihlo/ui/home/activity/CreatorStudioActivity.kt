@@ -7,6 +7,11 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
+import android.media.MediaPlayer
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.MotionEvent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -35,6 +40,9 @@ class CreatorStudioActivity : AppCompatActivity() {
     private var sticker = ""
     private var musicUri: Uri? = null
     private var player: ExoPlayer? = null
+    private var musicPlayer: MediaPlayer? = null
+    private var filterOverlay: View? = null
+    private lateinit var drawingLayer: DrawingLayer
     private lateinit var previewFrame: FrameLayout
     private lateinit var overlay: TextView
     private lateinit var filterStrip: LinearLayout
@@ -47,7 +55,8 @@ class CreatorStudioActivity : AppCompatActivity() {
         uri?.let {
             try { contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
             musicUri = it
-            musicLabel.text = "♫ " + (it.lastPathSegment?.substringAfterLast('/') ?: "Audio selected")
+            musicLabel.text = "♫ " + (it.lastPathSegment?.substringAfterLast('/') ?: "Audio selected") + " · tap to preview"
+            prepareMusicPreview(it)
         }
     }
 
@@ -128,7 +137,9 @@ class CreatorStudioActivity : AppCompatActivity() {
         tools.addView(actions)
         musicLabel = text("♫ Add music", 12f).apply {
             setTextColor(0xFFDDDDDD.toInt())
-            setOnClickListener { musicPicker.launch(arrayOf("audio/*")) }
+            setOnClickListener {
+                if (musicUri == null) musicPicker.launch(arrayOf("audio/*")) else toggleMusicPreview()
+            }
         }
         tools.addView(musicLabel)
         tools.addView(text("Filters  ·  Preview", 12f, true).apply {
@@ -205,6 +216,10 @@ class CreatorStudioActivity : AppCompatActivity() {
             }
             previewFrame.addView(image)
         }
+        filterOverlay = View(this).apply { visibility = if (mediaType == "V") View.VISIBLE else View.GONE }
+        previewFrame.addView(filterOverlay, FrameLayout.LayoutParams(-1, -1))
+        drawingLayer = DrawingLayer()
+        previewFrame.addView(drawingLayer, FrameLayout.LayoutParams(-1, -1))
         overlay.text = listOf(caption, sticker).filter { it.isNotBlank() }.joinToString("\n")
         previewFrame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         applyFilter(filterName)
@@ -212,7 +227,7 @@ class CreatorStudioActivity : AppCompatActivity() {
 
     private fun applyFilter(name: String) {
         filterName = name
-        val image = previewFrame.getChildAt(0) as? ImageView ?: return
+        val image = previewFrame.getChildAt(0) as? ImageView
         val matrix = ColorMatrix()
         when (name) {
             "Warm" -> matrix.set(floatArrayOf(1.12f,0f,0f,0f,18f, 0f,1.02f,0f,0f,5f, 0f,0f,0.88f,0f,-4f, 0f,0f,0f,1f,0f))
@@ -221,7 +236,19 @@ class CreatorStudioActivity : AppCompatActivity() {
             "Fade" -> { matrix.setSaturation(0.65f); matrix.postConcat(ColorMatrix(floatArrayOf(0.9f,0f,0f,0f,18f, 0f,0.9f,0f,0f,18f, 0f,0f,0.9f,0f,18f, 0f,0f,0f,1f,0f))) }
             "Vivid" -> { matrix.setSaturation(1.45f) }
         }
-        image.colorFilter = if (name == "Original") null else ColorMatrixColorFilter(matrix)
+        if (image != null) {
+            image.colorFilter = if (name == "Original") null else ColorMatrixColorFilter(matrix)
+        } else {
+            val tint = when (name) {
+                "Warm" -> 0x33FF9A42
+                "Cool" -> 0x334499FF
+                "Mono" -> 0x66555555
+                "Fade" -> 0x22D8C8B8
+                "Vivid" -> 0x11FF3355
+                else -> Color.TRANSPARENT
+            }
+            filterOverlay?.setBackgroundColor(tint.toInt())
+        }
     }
 
     private fun editCaption() {
@@ -241,9 +268,62 @@ class CreatorStudioActivity : AppCompatActivity() {
         val colors = arrayOf("White", "Yellow", "Pink", "Cyan")
         val values = intArrayOf(Color.WHITE, Color.YELLOW, 0xFFFF77AA.toInt(), Color.CYAN)
         AlertDialog.Builder(this).setTitle("Drawing brush color").setItems(colors) { _, which ->
-            overlay.setTextColor(values[which])
-            Toast.makeText(this, "Brush color selected. Touch-and-drag drawing canvas is next editor layer.", Toast.LENGTH_SHORT).show()
+            drawingLayer.setBrushColor(values[which])
+            drawingLayer.isDrawingEnabled = true
+            Toast.makeText(this, "Draw on the preview with your finger", Toast.LENGTH_SHORT).show()
         }.show()
+    }
+
+    private fun prepareMusicPreview(uri: Uri) {
+        musicPlayer?.release()
+        musicPlayer = try {
+            MediaPlayer().apply {
+                setDataSource(this@CreatorStudioActivity, uri)
+                setOnPreparedListener { it.start() }
+                setOnErrorListener { _, _, _ ->
+                    Toast.makeText(this@CreatorStudioActivity, "Unable to preview this audio", Toast.LENGTH_SHORT).show()
+                    true
+                }
+                prepareAsync()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to open selected audio", Toast.LENGTH_SHORT).show()
+            null
+        }
+    }
+
+    private fun toggleMusicPreview() {
+        val audio = musicPlayer
+        if (audio == null) {
+            musicUri?.let { prepareMusicPreview(it) }
+            return
+        }
+        try {
+            if (audio.isPlaying) audio.pause() else audio.start()
+        } catch (_: Exception) { }
+    }
+
+    private inner class DrawingLayer : View(this@CreatorStudioActivity) {
+        private val path = Path()
+        private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = dp(5).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        var isDrawingEnabled = false
+        fun setBrushColor(color: Int) { brush.color = color; invalidate() }
+        override fun onDraw(canvas: Canvas) { super.onDraw(canvas); canvas.drawPath(path, brush) }
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (!isDrawingEnabled) return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { path.moveTo(event.x, event.y); invalidate(); return true }
+                MotionEvent.ACTION_MOVE -> { path.lineTo(event.x, event.y); invalidate(); return true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { invalidate(); return true }
+            }
+            return true
+        }
     }
 
     private fun showOverlay() {
@@ -333,6 +413,7 @@ class CreatorStudioActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         player?.release()
+        musicPlayer?.release()
         super.onDestroy()
     }
 
