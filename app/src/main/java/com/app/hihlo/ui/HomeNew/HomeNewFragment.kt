@@ -1293,6 +1293,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken,
                             "0"
                         )
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            if (isAdded) addReelViewModel.updateHomeUploadProgress(null)
+                        }, 1500)
                     } else {
                         storiesHeaderAdapter.updateUploadProgress(null)
                         Toast.makeText(
