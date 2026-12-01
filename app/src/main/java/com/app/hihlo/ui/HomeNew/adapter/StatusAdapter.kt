@@ -67,7 +67,7 @@ class StatusAdapter(
             )
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 11.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setShadowLayer(3f, 0f, 1f, Color.BLACK)
             isVisible = false
@@ -109,13 +109,13 @@ class StatusAdapter(
         if (position == 0) {
 
             holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
-            holder.binding.uploadLayout.isVisible = true
+            holder.binding.uploadLayout.isVisible = !isUploading
             holder.binding.storyUploadRingContainer.isVisible = isUploading
             if (isUploading) holder.storyUploadRing.setProgress(uploadProgress ?: 0)
             holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
             holder.uploadDimOverlay.isVisible = isUploading
             holder.uploadPercentLabel.isVisible = isUploading
-            holder.uploadPercentLabel.text = "${uploadProgress ?: 0}%"
+            holder.uploadPercentLabel.text = "Uploading\n${uploadProgress ?: 0}%"
             holder.uploadPercentLabel.contentDescription =
                 if (isUploading) "Uploading ${uploadProgress ?: 0} percent" else null
             holder.binding.uploadIcon.isVisible = !isUploading
