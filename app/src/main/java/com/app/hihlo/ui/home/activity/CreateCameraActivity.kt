@@ -115,6 +115,8 @@ class CreateCameraActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        top.addView(actionButton("Drafts") { openSavedDrafts() },
+            LinearLayout.LayoutParams(dp(64), dp(48)))
         val flash = actionButton("⚡") {
             val enabled = camera?.cameraInfo?.torchState?.value != 1
             camera?.cameraControl?.enableTorch(enabled)
@@ -234,6 +236,23 @@ class CreateCameraActivity : AppCompatActivity() {
         setTextColor(-1)
         setBackgroundColor(0x33000000)
         setOnClickListener { action() }
+    }
+
+    private fun openSavedDrafts() {
+        val prefs = getSharedPreferences("creator_studio", MODE_PRIVATE)
+        val drafts = try { org.json.JSONArray(prefs.getString("saved_drafts", "[]")) }
+            catch (_: Exception) { org.json.JSONArray() }
+        if (drafts.length() == 0) {
+            Toast.makeText(this, "No saved drafts", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val latest = drafts.getJSONObject(drafts.length() - 1)
+        startActivityForResult(Intent(this, CreatorStudioActivity::class.java).apply {
+            putExtra(CreatorStudioActivity.EXTRA_URI, latest.optString("uri"))
+            putExtra(CreatorStudioActivity.EXTRA_MODE, latest.optString("mode", "post"))
+            putExtra(CreatorStudioActivity.EXTRA_TYPE, latest.optString("type", "I"))
+            putExtra(CreatorStudioActivity.EXTRA_AUTO_DRAFTS, true)
+        }, STUDIO_REQUEST)
     }
 
     private fun bindCamera() {
