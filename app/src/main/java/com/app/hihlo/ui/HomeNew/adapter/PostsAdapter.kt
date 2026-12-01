@@ -267,7 +267,7 @@ class PostsAdapter(
                 startFooterLoading()
             }
             frame.addView(spinner)
-            LoadingViewHolder(frame)
+            LoadingViewHolder(frame, spinner)
         } else {
             val binding = AdapterNewUserPostBinding.inflate(
                 LayoutInflater.from(parent.context), parent, false
@@ -293,7 +293,17 @@ class PostsAdapter(
         }
     }
 
-    class LoadingViewHolder(view: View) : RecyclerView.ViewHolder(view)
+    class LoadingViewHolder(view: View, val spinner: CustomRefreshHeader) : RecyclerView.ViewHolder(view)
+
+    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        (holder as? LoadingViewHolder)?.spinner?.startFooterLoading()
+    }
+
+    override fun onViewDetachedFromWindow(holder: RecyclerView.ViewHolder) {
+        (holder as? LoadingViewHolder)?.spinner?.stopFooterLoading()
+        super.onViewDetachedFromWindow(holder)
+    }
 
     fun updateFollow(position: Int, isAlreadyFollowed: Int) {
         postsList[position].is_follow = isAlreadyFollowed
