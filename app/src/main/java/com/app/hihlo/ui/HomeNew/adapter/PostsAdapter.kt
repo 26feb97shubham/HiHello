@@ -78,12 +78,24 @@ class PostsAdapter(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
-        return valid(post.playback_url)
-            ?: post.media
-                ?.sortedBy { it.sort_order ?: 0 }
-                ?.firstNotNullOfOrNull { valid(it.playback_url) }
+        val mediaPlaybackUrls = post.media
+            ?.sortedBy { it.sort_order ?: 0 }
+            ?.mapNotNull { valid(it.playback_url) }
+            .orEmpty()
+
+        // Prefer HLS over progressive files even when the API returns both.
+        // Media3 then reads the manifest and requests the media segments on demand.
+        return sequenceOf(
+            valid(post.playback_url)?.takeIf { isHlsUrl(it) }
+        ).filterNotNull().firstOrNull()
+            ?: mediaPlaybackUrls.firstOrNull { isHlsUrl(it) }
+            ?: valid(post.playback_url)
+            ?: mediaPlaybackUrls.firstOrNull()
             ?: valid(post.asset_url)
     }
+
+    private fun isHlsUrl(url: String): Boolean =
+        url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
 
     companion object {
         private const val TYPE_POST = 0
