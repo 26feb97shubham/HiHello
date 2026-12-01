@@ -2311,7 +2311,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             caption = caption,
             mediaFiles = listOf(imageFile),
             thumbnailFile = null,
-            postHeightSize = 1
+            postHeightSize = UserPreference.selectedCropRatio
         )
     }
 
