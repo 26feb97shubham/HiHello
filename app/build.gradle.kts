@@ -48,7 +48,7 @@ android {
         debug {
 /*            applicationIdSuffix = ".beta"
             versionNameSuffix = "-beta"*/
-            signingConfig = signingConfigs.getByName("release")
+            // Use Android's default debug keystore; release signing stays isolated.
             buildConfigField("String", "BASE_URL_API", "\"https://hihlo.com/api/v1/\"")
         }
 
