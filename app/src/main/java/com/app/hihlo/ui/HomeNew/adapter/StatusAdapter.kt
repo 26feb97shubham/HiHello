@@ -115,7 +115,7 @@ class StatusAdapter(
             holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
             holder.uploadDimOverlay.isVisible = isUploading
             holder.uploadPercentLabel.isVisible = isUploading
-            holder.uploadPercentLabel.text = "Uploading\n${uploadProgress ?: 0}%"
+            holder.uploadPercentLabel.text = "${uploadProgress ?: 0}%"
             holder.uploadPercentLabel.contentDescription =
                 if (isUploading) "Uploading ${uploadProgress ?: 0} percent" else null
             holder.binding.uploadIcon.isVisible = !isUploading
