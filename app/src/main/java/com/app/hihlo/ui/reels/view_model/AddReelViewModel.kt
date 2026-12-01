@@ -12,6 +12,7 @@ import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.io.File
 
 class AddReelViewModel : ViewModel() {
@@ -70,6 +71,7 @@ class AddReelViewModel : ViewModel() {
                 )
                 updateHomeUploadProgress(100)
                 RTVariable.IS_MEDIA_UPLOADED = true
+                viewModelScope.launch { delay(1800); updateHomeUploadProgress(null) }
                 addReelLiveData.postValue(
                     Resources.success(
                         response
@@ -114,6 +116,7 @@ class AddReelViewModel : ViewModel() {
                 )
                 updateHomeUploadProgress(100)
                 RTVariable.IS_MEDIA_UPLOADED = true
+                viewModelScope.launch { delay(1800); updateHomeUploadProgress(null) }
                 addPostLiveData.postValue(
                     Resources.success(
                         response
