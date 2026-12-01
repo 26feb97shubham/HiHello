@@ -1,5 +1,7 @@
 package com.app.hihlo.ui.home.fragment
 
+import android.app.Activity.RESULT_OK
+import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Bundle
@@ -16,10 +18,7 @@ import com.app.hihlo.ui.home.activity.UploadStatusActivity
 import com.app.hihlo.ui.reels.view_model.AddReelViewModel
 import com.app.hihlo.utils.getString
 import com.app.hihlo.utils.MultipartUtils
-import com.app.hihlo.preferences.LOGIN_DATA
-import com.app.hihlo.preferences.Preferences
 import com.app.hihlo.ui.signUpToHome.LoginResponse
-import com.app.hihlo.utils.network_utils.Status
 import com.bumptech.glide.Glide
 import java.io.File
 
