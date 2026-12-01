@@ -332,10 +332,9 @@ class EditProfileNewFragment : Fragment() {
 
     private fun openCropActivity(imageUri: Uri) {
         val options = UCrop.Options().apply {
-            // Profile avatars are rendered in a circular 1:1 frame throughout the app.
-            // A fixed square crop prevents inconsistent aspect ratios and accidental
-            // edge clipping after the image is uploaded.
-            setFreeStyleCropEnabled(false)
+            // Keep the source photo's natural aspect ratio. The app applies a
+            // circular mask when displaying the uploaded profile image.
+            setFreeStyleCropEnabled(true)
             setCircleDimmedLayer(false)
             setShowCropFrame(true)
             setShowCropGrid(true)
@@ -349,7 +348,7 @@ class EditProfileNewFragment : Fragment() {
             )
         )
         UCrop.of(imageUri, destinationUri)
-            .withAspectRatio(1f, 1f)
+            // This is a maximum bounding size, not a forced 1:1 aspect ratio.
             .withMaxResultSize(1080, 1080)
             .withOptions(options)
             .start(requireContext(), this)
