@@ -136,6 +136,8 @@ class PlayStatusActivity : AppCompatActivity() {
     private var isHoldPause = false
     private var isDismissing = false
     private var wasMutedBeforeBackground = false
+    // Distinguish lifecycle pauses from an explicit user pause.
+    private var pausedByLifecycle = false
     private var isUserMuteStory = false
 
     private val imageRunnable = Runnable { playNext() }
@@ -1367,14 +1369,21 @@ class PlayStatusActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Stop both playback and progress timers while the Activity is not visible.
+        // Keep an explicit user pause intact when returning to the app.
+        if (!isPaused) {
+            pausedByLifecycle = true
+            pauseStory()
+        }
         super.onPause()
-        player?.pause()
-        wasMutedBeforeBackground = player?.volume == 0f
     }
 
     override fun onResume() {
         super.onResume()
-        player?.play()
+        if (pausedByLifecycle) {
+            pausedByLifecycle = false
+            if (!isKeyboardVisible) resumeStory()
+        }
     }
 
     override fun onDestroy() {
