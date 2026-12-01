@@ -50,8 +50,9 @@ class PostsAdapter(
 
     private fun prebufferFirstVideo(posts: List<Post>) {
         val ctx = appContext ?: return
-        val first = posts.firstOrNull { it.asset_type?.uppercase() == "V" } ?: return
-        videoUrlOf(first)?.let { FeedPlayer.prebuffer(ctx, it) }
+        // Warm the first playable HLS chunk for videos in this API page, not the
+        // complete media files. FeedPlayer caps this to the requested page size.
+        FeedPlayer.prebufferPage(ctx, posts, pageSize = 10)
     }
 
     /**
@@ -982,6 +983,10 @@ object FeedPlayer {
     @Volatile private var slots: List<Slot>? = null
     private var active: Slot? = null
     private val preloaded = HashSet<String>()
+    private val pagePrefetchQueue = java.util.ArrayDeque<String>()
+    private var pagePrefetchGeneration = 0
+    private var pagePrefetchListener: androidx.media3.common.Player.Listener? = null
+    private var pagePrefetchSlot: Slot? = null
     private val executor by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
     @Volatile var owner: PostsAdapter.PostViewHolder? = null
@@ -1041,7 +1046,7 @@ object FeedPlayer {
                 )
                 .setLoadControl(
                     androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(3_000, 8_000, 250, 1_000)
+                        .setBufferDurationsMs(1_000, 3_000, 250, 500)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
                 )
@@ -1087,6 +1092,15 @@ object FeedPlayer {
         url: String,
         startPositionMs: Long
     ): androidx.media3.exoplayer.ExoPlayer {
+        synchronized(this) {
+            pagePrefetchGeneration++
+            pagePrefetchListener?.let { listener ->
+                pagePrefetchSlot?.player?.removeListener(listener)
+            }
+            pagePrefetchListener = null
+            pagePrefetchSlot = null
+            pagePrefetchQueue.clear()
+        }
         val list = ensureSlots(context)
         val slot = list.firstOrNull { it.url == url }
             ?: list.firstOrNull { it !== active }
@@ -1096,12 +1110,73 @@ object FeedPlayer {
         return slot.player
     }
 
+    @Synchronized
+    fun prebufferPage(context: Context, posts: List<Post>, pageSize: Int) {
+        pagePrefetchGeneration++
+        pagePrefetchListener?.let { listener ->
+            pagePrefetchSlot?.player?.removeListener(listener)
+        }
+        pagePrefetchListener = null
+        pagePrefetchSlot = null
+        pagePrefetchQueue.clear()
+
+        val urls = posts.asSequence()
+            .take(pageSize.coerceAtLeast(0))
+            .filter { it.asset_type?.uppercase() == "V" }
+            .mapNotNull { post ->
+                // playback_url is the preferred source. HLS URLs are streamed as
+                // media segments and cached by Media3; original_url is fallback only.
+                val url = post.playback_url?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: post.media?.sortedBy { it.sort_order ?: 0 }
+                        ?.firstNotNullOfOrNull { it.playback_url?.trim()?.takeIf(String::isNotEmpty) }
+                url ?: videoUrlOf(post)
+            }
+            .distinct()
+            .take(pageSize.coerceAtLeast(0))
+            .toList()
+
+        urls.forEach { url ->
+            if (slots?.any { it.url == url } != true) pagePrefetchQueue.addLast(url)
+        }
+        prefetchNextPageVideo(context.applicationContext, pagePrefetchGeneration)
+    }
+
+    private fun prefetchNextPageVideo(context: Context, generation: Int) {
+        val nextUrl: String
+        val slot: Slot
+        synchronized(this) {
+            if (generation != pagePrefetchGeneration || pagePrefetchQueue.isEmpty()) return
+            val list = ensureSlots(context)
+            slot = list.firstOrNull { it !== active } ?: return
+            nextUrl = pagePrefetchQueue.removeFirst()
+            if (list.any { it.url == nextUrl }) {
+                prefetchNextPageVideo(context, generation)
+                return
+            }
+            pagePrefetchSlot = slot
+            val listener = object : androidx.media3.common.Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState != Player.STATE_READY) return
+                    slot.player.removeListener(this)
+                    synchronized(this@FeedPlayer) {
+                        if (pagePrefetchListener === this) {
+                            pagePrefetchListener = null
+                            pagePrefetchSlot = null
+                        }
+                    }
+                    prefetchNextPageVideo(context, generation)
+                }
+            }
+            pagePrefetchListener = listener
+            slot.player.playWhenReady = false
+            slot.player.repeatMode = Player.REPEAT_MODE_OFF
+            load(slot, nextUrl, 0L)
+            slot.player.addListener(listener)
+        }
+    }
+
     fun prebuffer(context: Context, url: String) {
-        val list = ensureSlots(context)
-        if (list.any { it.url == url }) return
-        val slot = list.firstOrNull { it !== active } ?: return
-        slot.player.playWhenReady = false
-        load(slot, url, 0L)
+        prebufferPage(context, listOf(Post(asset_type = "V", playback_url = url)), 1)
     }
 
     fun resetActive() {
@@ -1114,6 +1189,13 @@ object FeedPlayer {
 
     @Synchronized
     fun release() {
+        pagePrefetchGeneration++
+        pagePrefetchListener?.let { listener ->
+            pagePrefetchSlot?.player?.removeListener(listener)
+        }
+        pagePrefetchListener = null
+        pagePrefetchSlot = null
+        pagePrefetchQueue.clear()
         slots?.forEach { it.player.release() }
         slots = null
         active = null
