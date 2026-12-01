@@ -14,14 +14,18 @@ class StoriesHeaderAdapter(
 
     var statusAdapter: StatusAdapter? = null
     private var rvStoriesRef: RecyclerView? = null
+    private var pendingUploadProgress: Int? = null
 
     fun updateUploadProgress(progress: Int?) {
-        statusAdapter?.updateUploadProgress(progress)
+        pendingUploadProgress = progress?.coerceIn(0, 100)
+        statusAdapter?.updateUploadProgress(pendingUploadProgress)
     }
 
     fun updateStories(stories: List<StoryUser>) {
         if (statusAdapter == null) {
-            statusAdapter = StatusAdapter(stories.toMutableList(), onStoryClick)
+            statusAdapter = StatusAdapter(stories.toMutableList(), onStoryClick).also {
+                it.updateUploadProgress(pendingUploadProgress)
+            }
             rvStoriesRef?.adapter = statusAdapter
         } else {
             statusAdapter?.updateStories(stories)
@@ -49,7 +53,9 @@ class StoriesHeaderAdapter(
                 statusAdapter = StatusAdapter(
                     RTVariable.statusListGlobal.toMutableList(),
                     onStoryClick
-                )
+                ).also {
+                    it.updateUploadProgress(pendingUploadProgress)
+                }
             }
             rvStories.adapter = statusAdapter
             rvStories.itemAnimator = null
