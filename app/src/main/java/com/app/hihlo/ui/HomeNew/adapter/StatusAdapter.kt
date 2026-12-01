@@ -1,6 +1,9 @@
 package com.app.hihlo.ui.HomeNew.adapter
 
 import android.annotation.SuppressLint
+import android.os.Build
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -73,7 +76,7 @@ class StatusAdapter(
             holder.binding.uploadLayout.isVisible = true
             holder.binding.storyUploadRingContainer.isVisible = isUploading
             if (isUploading) holder.storyUploadRing.setProgress(uploadProgress ?: 0)
-            holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
+            holder.binding.uploadText.text = if (isUploading) "Uploading ${uploadProgress ?: 0}%" else "Upload"
             holder.binding.uploadIcon.isVisible = !isUploading
             holder.binding.uploadLayout.isEnabled = !isUploading
             holder.binding.uploadLayout.alpha = if (isUploading) 0.85f else 1f
@@ -83,6 +86,13 @@ class StatusAdapter(
             holder.binding.myStoryGradient.isVisible = true
 
             holder.binding.name.visibility = View.INVISIBLE
+
+            holder.binding.myStoryImageView.alpha = if (isUploading) 0.78f else 1f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                holder.binding.myStoryImageView.setRenderEffect(
+                    if (isUploading) RenderEffect.createBlurEffect(2.2f, 2.2f, Shader.TileMode.CLAMP) else null
+                )
+            }
 
             Glide.with(holder.binding.root.context)
                 .load(item.userDetail.profile_image)
@@ -240,6 +250,7 @@ class StatusAdapter(
             "updateStories size = ${storiesList.size}"
         )
 
+        uploadProgress = null
         list.clear()
         list.addAll(storiesList)
 
