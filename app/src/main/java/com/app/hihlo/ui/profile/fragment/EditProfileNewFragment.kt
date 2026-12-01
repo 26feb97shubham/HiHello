@@ -331,27 +331,14 @@ class EditProfileNewFragment : Fragment() {
     }
 
     private fun openCropActivity(imageUri: Uri) {
-        val options = UCrop.Options().apply {
-            // Keep the source photo's natural aspect ratio. The app applies a
-            // circular mask when displaying the uploaded profile image.
-            setFreeStyleCropEnabled(true)
-            setCircleDimmedLayer(false)
-            setShowCropFrame(true)
-            setShowCropGrid(true)
-            setCompressionFormat(android.graphics.Bitmap.CompressFormat.JPEG)
-            setCompressionQuality(92)
-        }
-        val destinationUri = Uri.fromFile(
-            File(
-                requireActivity().cacheDir,
-                "cropped_${System.currentTimeMillis()}.jpg"
-            )
-        )
-        UCrop.of(imageUri, destinationUri)
-            // This is a maximum bounding size, not a forced 1:1 aspect ratio.
-            .withMaxResultSize(1080, 1080)
-            .withOptions(options)
-            .start(requireContext(), this)
+        // Do not crop or re-encode profile photos before upload. Keep the
+        // original file dimensions, aspect ratio and complete image content.
+        Glide.with(requireContext())
+            .load(imageUri)
+            .fitCenter()
+            .into(binding.ivUserImage)
+
+        uploadImage(uriToFile(imageUri, requireActivity()))
     }
 
     @Deprecated("Deprecated in Java")
@@ -366,7 +353,7 @@ class EditProfileNewFragment : Fragment() {
 //                    binding.ivUserImage.setImageURI(resultUri)
                     Glide.with(requireContext())
                         .load(resultUri)
-                        .centerCrop()
+                        .fitCenter()
                         .into(binding.ivUserImage)
                     val fileImage = uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                     uploadImage(fileImage)
@@ -697,8 +684,11 @@ class EditProfileNewFragment : Fragment() {
 
     fun uriToFile(uri: Uri, activity: Activity): File {
         val contentResolver = activity.contentResolver
-        val fileExtension = getFileExtension(uri.toString())
-        val fileName = "image_${System.currentTimeMillis()}.$fileExtension"
+        val mimeType = contentResolver.getType(uri)
+        val extension = mimeType?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            ?: getFileExtension(uri.toString()).takeIf { it.isNotBlank() }
+            ?: "jpg"
+        val fileName = "image_${System.currentTimeMillis()}.$extension"
         val file = File(activity.cacheDir, fileName)
 
         contentResolver.openInputStream(uri)?.use { inputStream ->
