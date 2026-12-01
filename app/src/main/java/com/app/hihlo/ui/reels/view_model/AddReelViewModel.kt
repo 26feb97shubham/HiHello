@@ -90,7 +90,16 @@ class AddReelViewModel : ViewModel() {
                         )
                     }
                 }
-                val suppliedThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+                val explicitThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+                val selectedCover = if (uploadType != "status") {
+                    RTVariable.COVER_PHOTO_PATH
+                        .takeIf { it.isNotBlank() && File(it).exists() }
+                        ?.let(::File)
+                } else null
+                if (selectedCover != null || uploadType == "status") {
+                    RTVariable.COVER_PHOTO_PATH = ""
+                }
+                val suppliedThumbnail = explicitThumbnail ?: selectedCover
                 val generatedThumbnail = if (suppliedThumbnail == null && uploadType != "status") {
                     withContext(Dispatchers.IO) {
                         if (MultipartUtils.isVideo(normalizedFiles.first())) {
