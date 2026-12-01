@@ -55,6 +55,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.fragment.app.activityViewModels
 import com.app.hihlo.upload.UploaderFactory
 import androidx.media3.common.MediaItem
 import android.graphics.drawable.GradientDrawable
@@ -99,7 +100,7 @@ import java.io.File
 import java.nio.ByteBuffer
 
 class AddReelFragment : Fragment() {
-    private val viewModel: AddReelViewModel by viewModels()
+    private val viewModel: AddReelViewModel by activityViewModels()
     private lateinit var binding: FragmentAddReelBinding
     private var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     private var isKeyboardOpen = false
@@ -2620,7 +2621,7 @@ class AddReelFragment : Fragment() {
 
     //added new method for multi image upload
     private fun uploadImageToS3ForMulti(mediaFiles: List<File>) {
-        viewLifecycleOwner.lifecycleScope.launch {
+        lifecycleScope.launch {
             try {
                 val normalizedFiles = withContext(Dispatchers.IO) {
                     mediaFiles.map { file ->
@@ -2864,6 +2865,7 @@ class AddReelFragment : Fragment() {
                 onProgress = { pct ->
                     activity?.runOnUiThread {
                         progressPercentageDialog?.uploadPercentageChange(pct)
+                        viewModel.updateHomeUploadProgress(pct)
                     }
                 },
                 onSuccess = { mediaUrl ->
@@ -2904,6 +2906,7 @@ class AddReelFragment : Fragment() {
                     }
                 },
                 onError = { ex ->
+                    viewModel.updateHomeUploadProgress(null)
                     activity?.runOnUiThread {
                         showProgressPercentage(false)
                         Log.e("AddReelFragment", "Upload error", ex)
