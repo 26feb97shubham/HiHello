@@ -570,27 +570,13 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.playerView.player = player
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
 
-            val mediaItem = MediaItem.Builder()
-                .setUri(playbackUrl.toUri())
-                .apply {
-                    when {
-                        isHls -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                        isMp4 -> setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
-                    }
-                }
-                .build()
-
-            // Shared cache stores HLS segments or the MP4 byte ranges actually requested
-            // by ExoPlayer. ProgressiveMediaSource streams MP4 incrementally; it does not
-            // wait for a complete-file download before playback.
+            // Shared source: HLS segments or progressive MP4 byte-range reads,
+            // cached through the application-wide VideoCacheManager.
             val cacheFactory = com.app.hihlo.utils.VideoCacheManager.buildCacheDataSource(this)
-            val mediaSource = when {
-                isHls -> androidx.media3.exoplayer.hls.HlsMediaSource.Factory(cacheFactory)
-                    .setAllowChunklessPreparation(true)
-                    .createMediaSource(mediaItem)
-                else -> androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(cacheFactory)
-                    .createMediaSource(mediaItem)
-            }
+            val mediaSource = com.app.hihlo.utils.VideoStreamingSourceFactory.create(
+                url = playbackUrl,
+                dataSourceFactory = cacheFactory
+            )
             player?.setMediaSource(mediaSource)
             player?.prepare()
 
