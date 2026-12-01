@@ -33,7 +33,7 @@ navigationUiKtx = "2.9.0"
 media3Datasource = "1.6.1"
 fullSdk = "4.5.0"
 amazon-aws = "2.72.0"
-media3 = "1.3.1"
+media3 = "1.6.1"
 playServicesAuth = "21.3.0"
 #ucrop = "2.2.10"
 waveformSeekBar = "5.0.2"
@@ -43,7 +43,7 @@ photoeditor = "3.1.0"
 desugarJdkLibs = "2.1.5"
 otp = "1.4.4"
 bunny-sdk = "3.3.1"
-media3ExoplayerHls = "1.11.1"
+media3ExoplayerHls = "1.6.1"
 
 
 [libraries]
