@@ -7,10 +7,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,8 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -82,8 +86,15 @@ class CreateCameraActivity : AppCompatActivity() {
         if (missing.isEmpty()) bindCamera() else permissionLauncher.launch(missing.toTypedArray())
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
     private fun buildCameraUi() {
-        val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xFF000000.toInt())
+            clipChildren = false
+            clipToPadding = false
+        }
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -92,73 +103,100 @@ class CreateCameraActivity : AppCompatActivity() {
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(18, 42, 18, 12)
             gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(8))
+            setBackgroundColor(0x33000000)
         }
-        top.addView(actionButton("✕") { finish() }, LinearLayout.LayoutParams(52, 52))
+        top.addView(actionButton("✕") { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
         top.addView(TextView(this).apply {
             text = "Create"
             textSize = 20f
-            setTextColor(-1)
+            setTextColor(0xFFFFFFFF.toInt())
             gravity = android.view.Gravity.CENTER
-        }, LinearLayout.LayoutParams(0, 52, 1f))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
         val flash = actionButton("⚡") {
             val enabled = camera?.cameraInfo?.torchState?.value != 1
             camera?.cameraControl?.enableTorch(enabled)
         }
-        top.addView(flash, LinearLayout.LayoutParams(52, 52))
+        top.addView(flash, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(top, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
-            setPadding(16, 12, 16, 28)
-            setBackgroundColor(0x66000000)
+            setPadding(dp(12), dp(10), dp(12), dp(16))
+            setBackgroundColor(0xD9000000.toInt())
         }
+
         val modes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
         }
-        listOf("POST", "STORY", "REEL", "INSTANT", "LIVE").forEach { label ->
-            val b = Button(this).apply {
+        val modeNames = listOf("POST", "STORY", "REEL", "INSTANT", "LIVE")
+        modeNames.forEach { label ->
+            val modeButton = TextView(this).apply {
                 text = label
                 textSize = 11f
-                setTextColor(-1)
-                setBackgroundColor(0x00000000)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setTextColor(if (label == "POST") 0xFFFFD54F.toInt() else 0xFFFFFFFF.toInt())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                isClickable = true
+                isFocusable = true
                 setOnClickListener {
                     selectedMode = label.lowercase()
-                    modeLabel.text = "$label mode"
-                    captureButton.text = if (selectedMode == MODE_POST || selectedMode == "story") "●" else "●"
+                    modeLabel.text = "$label MODE"
+                    for (index in 0 until modes.childCount) {
+                        val child = modes.getChildAt(index) as? TextView ?: continue
+                        val selected = child.text.toString() == label
+                        child.setTextColor(if (selected) 0xFFFFD54F.toInt() else 0xFFFFFFFF.toInt())
+                        child.background = if (selected) android.graphics.drawable.GradientDrawable().apply {
+                            setColor(0x33FFD54F)
+                            cornerRadius = dp(18).toFloat()
+                        } else null
+                    }
                     if (selectedMode == "live") {
-                        Toast.makeText(this@CreateCameraActivity, "Live streaming needs a server session; camera preview is ready.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@CreateCameraActivity,
+                            "Live streaming needs a server session; camera preview is ready.",
+                            Toast.LENGTH_LONG).show()
                     }
                 }
             }
-            modes.addView(b, LinearLayout.LayoutParams(0, 48, 1f))
+            modes.addView(modeButton, LinearLayout.LayoutParams(-2, dp(42)))
         }
-        bottom.addView(modes, LinearLayout.LayoutParams(-1, -2))
+        val modeScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            addView(modes, ViewGroup.LayoutParams(-2, -2))
+        }
+        bottom.addView(modeScroll, LinearLayout.LayoutParams(-1, dp(46)))
+
         modeLabel = TextView(this).apply {
-            text = "POST mode"
-            textSize = 12f
-            setTextColor(-1)
+            text = "POST MODE  •  Tap to capture  •  Hold to record"
+            textSize = 11f
+            setTextColor(0xFFE0E0E0.toInt())
             gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(8))
         }
-        bottom.addView(modeLabel, LinearLayout.LayoutParams(-1, 28))
+        bottom.addView(modeLabel, LinearLayout.LayoutParams(-1, dp(28)))
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
         }
-        controls.addView(actionButton("Gallery") { galleryLauncher.launch(Intent(Intent.ACTION_GET_CONTENT).apply {
+        controls.addView(actionButton("Gallery") {
+            galleryLauncher.launch(Intent(Intent.ACTION_GET_CONTENT).apply {
                 type = "*/*"
                 putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                 addCategory(Intent.CATEGORY_OPENABLE)
-            }) },
-            LinearLayout.LayoutParams(90, 64))
+            })
+        }, LinearLayout.LayoutParams(dp(88), dp(54)))
+
         captureButton = Button(this).apply {
             text = "●"
             textSize = 28f
-            setTextColor(-1)
+            setTextColor(0xFFFFFFFF.toInt())
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFE94078.toInt()))
             setOnClickListener { capturePhoto() }
             setOnLongClickListener {
@@ -170,12 +208,24 @@ class CreateCameraActivity : AppCompatActivity() {
                 false
             }
         }
-        controls.addView(captureButton, LinearLayout.LayoutParams(88, 64))
+        val captureParams = LinearLayout.LayoutParams(dp(72), dp(60)).apply {
+            marginStart = dp(24)
+            marginEnd = dp(24)
+        }
+        controls.addView(captureButton, captureParams)
         controls.addView(actionButton("Flip") { switchCamera() },
-            LinearLayout.LayoutParams(90, 64))
-        bottom.addView(controls, LinearLayout.LayoutParams(-1, 76))
+            LinearLayout.LayoutParams(dp(88), dp(54)))
+        bottom.addView(controls, LinearLayout.LayoutParams(-1, dp(64)))
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            top.setPadding(dp(16), dp(10) + systemBars.top, dp(16), dp(8))
+            bottom.setPadding(dp(12), dp(10), dp(12), dp(16) + systemBars.bottom)
+            insets
+        }
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
