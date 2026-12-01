@@ -26,6 +26,8 @@ import java.io.File
  */
 @UnstableApi
 object BackgroundVideoRenderer {
+    // Keep the asynchronous export strongly reachable until Media3 reports completion.
+    @Volatile private var activeTransformer: Transformer? = null
 
     fun render(
         context: Context,
@@ -93,20 +95,23 @@ object BackgroundVideoRenderer {
                 .setEffects(Effects(emptyList(), videoEffects))
                 .build()
             val transformer = Transformer.Builder(context.applicationContext).build()
+            activeTransformer = transformer
             transformer.addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                        if (output.exists() && output.length() > 0L) onComplete(output)
-                        else onError(IllegalStateException("Video export completed without an output file"))
-                    }
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    activeTransformer = null
+                    if (output.exists() && output.length() > 0L) onComplete(output)
+                    else onError(IllegalStateException("Video export completed without an output file"))
+                }
 
-                    override fun onError(
-                        composition: Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException
-                    ) {
-                        onError(exportException)
-                    }
-                })
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    activeTransformer = null
+                    onError(exportException)
+                }
+            })
             transformer.start(editedItem, output.absolutePath)
         } catch (error: Throwable) {
             onError(error)
