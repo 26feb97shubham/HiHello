@@ -109,7 +109,7 @@ class StatusAdapter(
         if (position == 0) {
 
             holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
-            holder.binding.uploadLayout.isVisible = !isUploading
+            holder.binding.uploadLayout.isVisible = true
             holder.binding.storyUploadRingContainer.isVisible = isUploading
             if (isUploading) holder.storyUploadRing.setProgress(uploadProgress ?: 0)
             holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
