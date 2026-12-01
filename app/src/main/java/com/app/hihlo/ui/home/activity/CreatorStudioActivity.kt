@@ -55,7 +55,7 @@ class CreatorStudioActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val trimmed = result.data?.getStringExtra("extra_cropped_uri")
+            val trimmed = result.data?.getStringExtra("cropped_video_uri_extra")
                 ?: result.data?.getStringExtra("EXTRA_CROPPED_URI")
             if (!trimmed.isNullOrBlank()) {
                 mediaUri = trimmed.toUri()
@@ -256,6 +256,17 @@ class CreatorStudioActivity : AppCompatActivity() {
     }
 
     private fun saveDraft() {
+        // Cache files may be evicted by Android; keep a private persistent copy for drafts.
+        try {
+            val source = File(mediaUri.path ?: "")
+            if (source.exists()) {
+                val draftDir = File(filesDir, "creator_drafts").apply { mkdirs() }
+                val extension = if (mediaType == "V") ".mp4" else ".jpg"
+                val target = File(draftDir, "draft_${System.currentTimeMillis()}$extension")
+                source.copyTo(target, overwrite = true)
+                mediaUri = Uri.fromFile(target)
+            }
+        } catch (_: Exception) { }
         val all = try { JSONArray(prefs.getString(KEY_DRAFTS, "[]")) } catch (_: Exception) { JSONArray() }
         val item = JSONObject().apply {
             put("id", System.currentTimeMillis().toString())
