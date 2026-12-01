@@ -92,8 +92,8 @@ object BackgroundVideoRenderer {
             val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(source))
                 .setEffects(Effects(emptyList(), videoEffects))
                 .build()
-            val transformer = Transformer.Builder(context.applicationContext)
-                .addListener(object : Transformer.Listener {
+            val transformer = Transformer.Builder(context.applicationContext).build()
+            transformer.addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (output.exists() && output.length() > 0L) onComplete(output)
                         else onError(IllegalStateException("Video export completed without an output file"))
@@ -107,7 +107,6 @@ object BackgroundVideoRenderer {
                         onError(exportException)
                     }
                 })
-                .build()
             transformer.start(editedItem, output.absolutePath)
         } catch (error: Throwable) {
             onError(error)
