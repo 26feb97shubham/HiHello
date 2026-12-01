@@ -15,6 +15,8 @@ import com.app.hihlo.upload.MediaUploader
 import com.app.hihlo.upload.UploaderFactory
 import com.app.hihlo.utils.BackendMediaConverter
 import com.app.hihlo.utils.MultipartUtils
+import com.app.hihlo.utils.ImageThumbnailUtils
+import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
@@ -88,7 +90,17 @@ class AddReelViewModel : ViewModel() {
                         )
                     }
                 }
-                val normalizedThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+                val suppliedThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+                val generatedThumbnail = if (suppliedThumbnail == null && uploadType != "status") {
+                    withContext(Dispatchers.IO) {
+                        if (assetType.equals("V", ignoreCase = true)) {
+                            MediaUtils.extractVideoThumbnail(appContext, normalizedFiles.first())
+                        } else {
+                            ImageThumbnailUtils.createImageThumbnail(appContext, normalizedFiles.first())
+                        }
+                    }
+                } else null
+                val normalizedThumbnail = suppliedThumbnail ?: generatedThumbnail
                 val totalBytes = (normalizedFiles.sumOf { it.length() } +
                     (normalizedThumbnail?.length() ?: 0L)).coerceAtLeast(1L)
                 var completedBytes = 0L
