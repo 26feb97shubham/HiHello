@@ -72,14 +72,28 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <androidx.appcompat.widget.AppCompatImageView
-                    android:id="@+id/selectedImageView"
+                <FrameLayout
+                    android:id="@+id/mediaPreview"
                     android:layout_width="match_parent"
                     android:layout_height="340dp"
                     android:layout_marginHorizontal="16dp"
                     android:layout_marginTop="12dp"
-                    android:scaleType="fitCenter"
-                    app:layout_constraintTop_toTopOf="parent" />
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:id="@+id/selectedImageView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitCenter" />
+
+                    <androidx.media3.ui.PlayerView
+                        android:id="@+id/previewVideoView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:visibility="gone"
+                        app:use_controller="false"
+                        app:resize_mode="fit" />
+                </FrameLayout>
 
                 <View
                     android:id="@+id/view"
@@ -88,7 +102,7 @@
                     android:layout_marginHorizontal="16dp"
                     android:layout_marginTop="12dp"
                     android:background="@color/gray_303030"
-                    app:layout_constraintTop_toBottomOf="@id/selectedImageView" />
+                    app:layout_constraintTop_toBottomOf="@id/mediaPreview" />
 
                 <androidx.appcompat.widget.AppCompatTextView
                     android:id="@+id/tv_caption"
