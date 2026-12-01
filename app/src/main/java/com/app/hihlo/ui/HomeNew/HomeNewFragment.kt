@@ -1310,14 +1310,23 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             Toast.LENGTH_SHORT
                         ).show()
                         hitServiceListApi(1, selectedGender)
+                        addReelViewModel.updateHomeUploadProgress(null)
+                        viewModel5.hitStatusDataApi(
+                            "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken,
+                            "0"
+                        )
                     } else {
+                        addReelViewModel.updateHomeUploadProgress(null)
                         Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
                             .show()
                     }
                 }
 
                 Status.LOADING -> {}
-                Status.ERROR -> Log.e("TAG", "Video upload error: ${it.message}")
+                Status.ERROR -> {
+                    addReelViewModel.updateHomeUploadProgress(null)
+                    Log.e("TAG", "Video upload error: ${it.message}")
+                }
             }
         }
 
@@ -1332,14 +1341,19 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             Toast.LENGTH_SHORT
                         ).show()
                         hitServiceListApi(1, selectedGender)
+                        addReelViewModel.updateHomeUploadProgress(null)
                     } else {
+                        addReelViewModel.updateHomeUploadProgress(null)
                         Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
                             .show()
                     }
                 }
 
                 Status.LOADING -> {}
-                Status.ERROR -> Log.e("TAG", "Post upload error: ${it.message}")
+                Status.ERROR -> {
+                    addReelViewModel.updateHomeUploadProgress(null)
+                    Log.e("TAG", "Post upload error: ${it.message}")
+                }
             }
         }
 
