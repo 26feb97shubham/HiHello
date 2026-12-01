@@ -1,153 +1,211 @@
 package com.app.hihlo.ui.reels.view_model
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.model.add_post.request.AddPostRequest
+import com.app.hihlo.model.add_story.request.AddStoryRequest
+import com.app.hihlo.model.add_story_model.AddStoryResponse
+import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.network_call.repository.ApiRepository
+import com.app.hihlo.upload.MediaUploader
+import com.app.hihlo.upload.UploaderFactory
+import com.app.hihlo.utils.BackendMediaConverter
+import com.app.hihlo.utils.MultipartUtils
 import com.app.hihlo.utils.RTVariable
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class AddReelViewModel : ViewModel() {
     private val homeUploadProgress = MutableLiveData<Int?>(null)
-
     fun getHomeUploadProgress(): LiveData<Int?> = homeUploadProgress
-
     fun updateHomeUploadProgress(progress: Int?) {
         homeUploadProgress.postValue(progress?.coerceIn(0, 100))
     }
 
     private val addReelLiveData = SingleLiveEvent<Resources<CommonResponse>>()
-
-    fun getAddReelLiveData(): LiveData<Resources<CommonResponse>> {
-        return addReelLiveData
-    }
-
-    /*fun hitAddReelApi(token: String, request: AddPostRequest) {
-
-        try {
-            addReelLiveData.postValue(Resources.loading(null))
-            viewModelScope.launch {
-                try {
-                    addReelLiveData.postValue(
-                        Resources.success(
-                            ApiRepository().addReelApi(token, request)
-                        )
-                    )
-                } catch (ex: Exception) {
-                    addReelLiveData.postValue(Resources.error(ex.localizedMessage, null))
-
-                }
-            }
-
-        } catch (ex: Exception) {
-            ex.printStackTrace()
-        }
-    }*/
-
-    fun hitAddReelApiMultipart(
-        token: String,
-        assetType: String,
-        caption: String,
-        thumbnail: File,
-        mediaFiles: List<File>
-    ) {
-        addReelLiveData.postValue(Resources.loading(null))
-        viewModelScope.launch {
-            try {
-                val response = ApiRepository().addReelApiMultiPart(
-                    token,
-                    assetType,
-                    caption,
-                    thumbnail,
-                    mediaFiles
-                )
-                updateHomeUploadProgress(100)
-                RTVariable.IS_MEDIA_UPLOADED = true
-                viewModelScope.launch { delay(1800); updateHomeUploadProgress(null) }
-                addReelLiveData.postValue(
-                    Resources.success(
-                        response
-                    )
-                )
-            } catch (ex: Exception) {
-                val msg = if (ex is retrofit2.HttpException) {
-                    ex.response()?.errorBody()?.string() ?: ex.message()
-                } else ex.localizedMessage
-                Log.e("Reel>>>", "Upload failed: $msg")
-                updateHomeUploadProgress(null)
-                addReelLiveData.postValue(Resources.error(msg, null))
-                //addReelLiveData.postValue(Resources.error(ex.localizedMessage, null))
-            }
-        }
-    }
+    fun getAddReelLiveData(): LiveData<Resources<CommonResponse>> = addReelLiveData
 
     private val addPostLiveData = SingleLiveEvent<Resources<CommonResponse>>()
+    fun getAddPostLiveData(): LiveData<Resources<CommonResponse>> = addPostLiveData
 
-    fun getAddPostLiveData(): LiveData<Resources<CommonResponse>> {
-        return addPostLiveData
-    }
+    private val addStoryLiveData = SingleLiveEvent<Resources<AddStoryResponse>>()
+    fun getAddStoryLiveData(): LiveData<Resources<AddStoryResponse>> = addStoryLiveData
 
-    fun hitAddPostApiMultipart(
+    /**
+     * Runs on the Activity-scoped ViewModel so leaving the media editor immediately
+     * does not cancel conversion, storage upload, or the final create API request.
+     * Large media files are uploaded once to the configured storage provider; only
+     * their resulting URLs are sent to the create endpoints.
+     */
+    fun enqueueBackgroundUpload(
+        context: Context,
         token: String,
+        uploadType: String,
         assetType: String,
         caption: String,
-        postHeightSize: Int,
-        thumbnailUrl: File,
-        mediaFiles: List<File>
+        mediaFiles: List<File>,
+        thumbnailFile: File? = null,
+        postHeightSize: Int = 1
     ) {
-        addPostLiveData.postValue(Resources.loading(null))
+        val appContext = context.applicationContext
+        val files = mediaFiles.filter { it.exists() && it.isFile && it.length() > 0L }
+        if (files.isEmpty()) {
+            val message = "Selected media file is missing or empty"
+            when (uploadType) {
+                "status" -> addStoryLiveData.postValue(Resources.error(message, null))
+                "reel" -> addReelLiveData.postValue(Resources.error(message, null))
+                else -> addPostLiveData.postValue(Resources.error(message, null))
+            }
+            return
+        }
+
+        when (uploadType) {
+            "status" -> addStoryLiveData.postValue(Resources.loading(null))
+            "reel" -> addReelLiveData.postValue(Resources.loading(null))
+            else -> addPostLiveData.postValue(Resources.loading(null))
+        }
+        updateHomeUploadProgress(0)
+
         viewModelScope.launch {
             try {
-                val response = ApiRepository().addPostApiMultiPart(
-                    token,
-                    assetType,
-                    caption,
-                    postHeightSize,
-                    thumbnailUrl,
-                    mediaFiles
-                )
-                updateHomeUploadProgress(100)
-                RTVariable.IS_MEDIA_UPLOADED = true
-                viewModelScope.launch { delay(1800); updateHomeUploadProgress(null) }
-                addPostLiveData.postValue(
-                    Resources.success(
-                        response
-                    )
-                )
-            } catch (ex: Exception) {
+                val normalizedFiles = withContext(Dispatchers.IO) {
+                    files.map { file ->
+                        BackendMediaConverter.normalize(
+                            appContext,
+                            file,
+                            isVideo = assetType.equals("V", ignoreCase = true)
+                        )
+                    }
+                }
+                val normalizedThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+                val totalBytes = (normalizedFiles.sumOf { it.length() } +
+                    (normalizedThumbnail?.length() ?: 0L)).coerceAtLeast(1L)
+                var completedBytes = 0L
+                val uploader = UploaderFactory.create(appContext)
+                var thumbnailUrl: String? = null
+
+                if (normalizedThumbnail != null) {
+                    thumbnailUrl = uploadOne(uploader, normalizedThumbnail, "I", uploadType) { percent ->
+                        val done = completedBytes + normalizedThumbnail.length() * percent / 100L
+                        updateHomeUploadProgress((done * 100L / totalBytes).toInt())
+                    }
+                    completedBytes += normalizedThumbnail.length()
+                }
+
+                val mediaUrls = ArrayList<String>(normalizedFiles.size)
+                normalizedFiles.forEach { file ->
+                    val url = uploadOne(uploader, file, assetType, uploadType) { percent ->
+                        val done = completedBytes + file.length() * percent / 100L
+                        updateHomeUploadProgress((done * 100L / totalBytes).toInt())
+                    }
+                    mediaUrls.add(url)
+                    completedBytes += file.length()
+                }
+
+                val resolvedAssetType = MultipartUtils.resolveAssetType(normalizedFiles)
+                val assetUrl = mediaUrls.joinToString(",")
+                val repository = ApiRepository()
+
+                when (uploadType) {
+                    "status" -> {
+                        val response = repository.addStoryApi(
+                            token,
+                            AddStoryRequest(assetUrl, resolvedAssetType, caption)
+                        )
+                        if (response.status == 1 && response.code == 200) {
+                            RTVariable.IS_MEDIA_UPLOADED = true
+                            updateHomeUploadProgress(100)
+                            addStoryLiveData.postValue(Resources.success(response))
+                        } else {
+                            updateHomeUploadProgress(null)
+                            addStoryLiveData.postValue(Resources.error(response.message, response))
+                        }
+                    }
+                    "reel" -> {
+                        val response = repository.addReelApi(
+                            token,
+                            AddPostRequest(
+                                thumbnail = thumbnailUrl,
+                                assetType = resolvedAssetType,
+                                assetUrl = assetUrl,
+                                caption = caption,
+                                postHeightSize = postHeightSize
+                            )
+                        )
+                        if (response.status == 1 && response.code == 200) {
+                            RTVariable.IS_MEDIA_UPLOADED = true
+                            updateHomeUploadProgress(100)
+                            addReelLiveData.postValue(Resources.success(response))
+                        } else {
+                            updateHomeUploadProgress(null)
+                            addReelLiveData.postValue(Resources.error(response.message, response))
+                        }
+                    }
+                    else -> {
+                        val response = repository.addPostApi(
+                            token,
+                            AddPostRequest(
+                                thumbnail = thumbnailUrl,
+                                assetType = resolvedAssetType,
+                                assetUrl = assetUrl,
+                                caption = caption,
+                                postHeightSize = postHeightSize
+                            )
+                        )
+                        if (response.status == 1 && response.code == 200) {
+                            RTVariable.IS_MEDIA_UPLOADED = true
+                            updateHomeUploadProgress(100)
+                            addPostLiveData.postValue(Resources.success(response))
+                        } else {
+                            updateHomeUploadProgress(null)
+                            addPostLiveData.postValue(Resources.error(response.message, response))
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                val message = if (error is retrofit2.HttpException) {
+                    error.response()?.errorBody()?.string() ?: error.message()
+                } else error.localizedMessage ?: "Upload failed"
+                Log.e("MediaUpload", "Background upload failed: $message", error)
                 updateHomeUploadProgress(null)
-                addPostLiveData.postValue(Resources.error(ex.localizedMessage, null))
+                when (uploadType) {
+                    "status" -> addStoryLiveData.postValue(Resources.error(message, null))
+                    "reel" -> addReelLiveData.postValue(Resources.error(message, null))
+                    else -> addPostLiveData.postValue(Resources.error(message, null))
+                }
             }
         }
     }
 
-    /*fun hitAddPostApi(token: String, request: AddPostRequest) {
-
-        try {
-            addPostLiveData.postValue(Resources.loading(null))
-            viewModelScope.launch {
-                try {
-                    addPostLiveData.postValue(
-                        Resources.success(
-                            ApiRepository().addPostApi(token, request)
-                        )
-                    )
-                } catch (ex: Exception) {
-                    addPostLiveData.postValue(Resources.error(ex.localizedMessage, null))
-
-                }
+    private suspend fun uploadOne(
+        uploader: MediaUploader,
+        file: File,
+        assetType: String,
+        uploadType: String,
+        onProgress: (Int) -> Unit
+    ): String = suspendCancellableCoroutine { continuation ->
+        uploader.upload(
+            file = file,
+            assetType = assetType,
+            uploadType = uploadType,
+            onProgress = { percent -> onProgress(percent.coerceIn(0, 100)) },
+            onSuccess = { url ->
+                if (continuation.isActive) continuation.resume(url)
+            },
+            onError = { error ->
+                if (continuation.isActive) continuation.resumeWithException(error)
             }
-
-        } catch (ex: Exception) {
-            ex.printStackTrace()
-        }
-    }*/
+        )
+    }
 }
