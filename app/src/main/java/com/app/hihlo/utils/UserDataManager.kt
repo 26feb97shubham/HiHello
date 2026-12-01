@@ -307,6 +307,16 @@ object UserDataManager {
         }
     }
 
+    fun isHomeVideoMute(context: Context): Boolean {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+        return prefs.getBoolean("com.HHA_P_HomeVideoMute", false)
+    }
+
+    fun setHomeVideoMute(context: Context, mute: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+        prefs.edit().putBoolean("com.HHA_P_HomeVideoMute", mute).apply()
+    }
+
     fun postCommentNewPosition(context: Context, position: Int) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
         with(prefs.edit()) {
