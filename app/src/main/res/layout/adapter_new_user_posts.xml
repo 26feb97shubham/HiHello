@@ -366,6 +366,7 @@
                 android:layout_marginEnd="12dp"
                 android:layout_marginBottom="12dp"
                 android:padding="8dp"
+                android:background="@drawable/bg_video_mute_button"
                 android:src="@drawable/un_mute_icon"
                 app:tint="@color/white"
                 android:visibility="gone"
