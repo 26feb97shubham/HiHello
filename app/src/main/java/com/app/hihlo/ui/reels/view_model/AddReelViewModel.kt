@@ -86,14 +86,14 @@ class AddReelViewModel : ViewModel() {
                         BackendMediaConverter.normalize(
                             appContext,
                             file,
-                            isVideo = assetType.equals("V", ignoreCase = true)
+                            isVideo = MultipartUtils.isVideo(file)
                         )
                     }
                 }
                 val suppliedThumbnail = thumbnailFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
                 val generatedThumbnail = if (suppliedThumbnail == null && uploadType != "status") {
                     withContext(Dispatchers.IO) {
-                        if (assetType.equals("V", ignoreCase = true)) {
+                        if (MultipartUtils.isVideo(normalizedFiles.first())) {
                             MediaUtils.extractVideoThumbnail(appContext, normalizedFiles.first())
                         } else {
                             ImageThumbnailUtils.createImageThumbnail(appContext, normalizedFiles.first())
@@ -117,7 +117,8 @@ class AddReelViewModel : ViewModel() {
 
                 val mediaUrls = ArrayList<String>(normalizedFiles.size)
                 normalizedFiles.forEach { file ->
-                    val url = uploadOne(uploader, file, assetType, uploadType) { percent ->
+                    val fileAssetType = if (MultipartUtils.isVideo(file)) "V" else "I"
+                    val url = uploadOne(uploader, file, fileAssetType, uploadType) { percent ->
                         val done = completedBytes + file.length() * percent / 100L
                         updateHomeUploadProgress((done * 100L / totalBytes).toInt())
                     }
