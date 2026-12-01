@@ -123,6 +123,7 @@ class ProfileReelsFragment : Fragment(), PaginatingFragment {
             Reel(
                 assetType = data.asset_type ?: "",
                 assetUrl = data.asset_url ?: "",
+                playback_url = data.playback_url,
                 caption = data.caption ?: "",
                 commentsCount = data.commentsCount ?: 0,
                 isLiked = data.isLiked ?: data.isPostLiked ?: 0,
