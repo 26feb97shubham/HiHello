@@ -477,8 +477,11 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         storiesHeaderAdapter = StoriesHeaderAdapter(::getSelectedTheStory)
         binding.rvPost.apply {
             setHasFixedSize(true)
-            setItemViewCacheSize(4)
-            recycledViewPool.setMaxRecycledViews(0, 6)
+            // Feed rows contain video players and nested media pagers. Disable
+            // change animations and keep a small warm holder pool to reduce bind churn.
+            itemAnimator = null
+            setItemViewCacheSize(6)
+            recycledViewPool.setMaxRecycledViews(0, 8)
             postAdapter = PostsAdapter(
                 actionListener = object : PostsAdapter.PostActionListener {
                     override fun onPostAction(
