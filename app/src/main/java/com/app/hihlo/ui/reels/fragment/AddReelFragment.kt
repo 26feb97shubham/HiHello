@@ -119,6 +119,7 @@ class AddReelFragment : Fragment() {
     private var mediaRecorder: MediaRecorder? = null
     private var renderThread: HandlerThread? = null
     private var isRecording = false
+    private var isBackgroundPostVideoUpload = false
 
     // Creative editing state
     private var activeColorFilter: ColorMatrixColorFilter? = null
@@ -461,7 +462,7 @@ class AddReelFragment : Fragment() {
 
     private fun setObserver() {
         viewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
-            if (UserPreference.mediaUploadSource == "profile") {
+            if (UserPreference.mediaUploadSource == "profile" && !isBackgroundPostVideoUpload) {
                 if (progress == null) {
                     showProgressPercentage(false)
                 } else {
@@ -1094,6 +1095,7 @@ class AddReelFragment : Fragment() {
         playerView.player?.pause()
         videoPlayer?.pause()
 
+        isBackgroundPostVideoUpload = true
         viewModel.enqueueBackgroundVideoPost(
             context = appContext,
             sourceUri = sourceUri,
@@ -1115,9 +1117,7 @@ class AddReelFragment : Fragment() {
 
         // No converting dialog/editor wait. Background rendering and upload continue
         // through the Activity ViewModel after this screen is removed.
-        if (UserPreference.mediaUploadSource != "profile") {
-            (requireActivity() as? HomeActivity)?.popBackToHome()
-        }
+        (requireActivity() as? HomeActivity)?.popBackToHome()
     }
 
 
