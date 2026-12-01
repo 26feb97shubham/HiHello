@@ -4,11 +4,15 @@ import android.annotation.SuppressLint
 import android.os.Build
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.Color
+import android.graphics.Typeface
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
+import android.view.Gravity
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
@@ -42,9 +46,25 @@ class StatusAdapter(
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
+        val uploadPercentLabel = TextView(binding.root.context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setShadowLayer(3f, 0f, 1f, Color.BLACK)
+            isVisible = false
+            isClickable = false
+            isFocusable = false
+        }
 
         init {
             binding.storyUploadRingContainer.addView(storyUploadRing)
+            binding.storyUploadRingContainer.addView(uploadPercentLabel)
         }
     }
 
@@ -76,7 +96,9 @@ class StatusAdapter(
             holder.binding.uploadLayout.isVisible = true
             holder.binding.storyUploadRingContainer.isVisible = isUploading
             if (isUploading) holder.storyUploadRing.setProgress(uploadProgress ?: 0)
-            holder.binding.uploadText.text = if (isUploading) "Uploading ${uploadProgress ?: 0}%" else "Upload"
+            holder.binding.uploadText.text = if (isUploading) "Uploading..." else "Upload"
+            holder.uploadPercentLabel.isVisible = isUploading
+            holder.uploadPercentLabel.text = "${uploadProgress ?: 0}%"
             holder.binding.uploadIcon.isVisible = !isUploading
             holder.binding.uploadLayout.isEnabled = !isUploading
             holder.binding.uploadLayout.alpha = if (isUploading) 0.85f else 1f
@@ -90,7 +112,7 @@ class StatusAdapter(
             holder.binding.myStoryImageView.alpha = if (isUploading) 0.78f else 1f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 holder.binding.myStoryImageView.setRenderEffect(
-                    if (isUploading) RenderEffect.createBlurEffect(2.2f, 2.2f, Shader.TileMode.CLAMP) else null
+                    if (isUploading) RenderEffect.createBlurEffect(5.5f, 5.5f, Shader.TileMode.CLAMP) else null
                 )
             }
 
