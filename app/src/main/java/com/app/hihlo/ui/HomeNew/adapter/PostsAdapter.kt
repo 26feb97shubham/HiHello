@@ -52,6 +52,46 @@ class PostsAdapter(
         val first = posts.firstOrNull { it.asset_type?.uppercase() == "V" } ?: return
         videoUrlOf(first)?.let { FeedPlayer.prebuffer(ctx, it) }
     }
+
+    /**
+     * Warm only lightweight preview images for the first few feed rows.
+     * Full-resolution media is requested when its row is actually bound.
+     */
+    private fun preloadFeedPreviews(posts: List<Post>) {
+        val ctx = appContext ?: return
+        val width = (ctx.resources.displayMetrics.widthPixels * 0.75f).toInt().coerceAtLeast(320)
+        val height = (width * 1.25f).toInt()
+        posts.asSequence()
+            .take(6)
+            .mapNotNull { post ->
+                post.media?.sortedBy { it.sort_order ?: 0 }?.firstOrNull()?.thumbnail_url
+                    ?.takeIf { it.isNotBlank() }
+                    ?: post.thumbnail?.takeIf { it.isNotBlank() }
+            }
+            .distinct()
+            .forEach { raw ->
+                val url = normalizeMediaUrl(raw) ?: return@forEach
+                Glide.with(ctx)
+                    .load(url)
+                    .override(width, height)
+                    .diskCacheStrategy(DiskCacheStrategy.DATA)
+                    .priority(Priority.HIGH)
+                    .preload()
+            }
+    }
+
+    private fun normalizeMediaUrl(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return if (value.startsWith("http://") || value.startsWith("https://")) value else "https://$value"
+    }
+
+    private fun thumbnailUrlOf(post: Post, index: Int = 0): String? {
+        val mediaThumbnail = post.media
+            ?.sortedBy { it.sort_order ?: 0 }
+            ?.getOrNull(index)
+            ?.thumbnail_url
+        return normalizeMediaUrl(mediaThumbnail ?: post.thumbnail)
+    }
     private val videoPositions = HashMap<String, Long>()
     private val carouselPages = HashMap<String, Int>()
     private val expandedCaptions = HashSet<String>()
@@ -179,6 +219,7 @@ class PostsAdapter(
         storiesList.addAll(stories_List)
         val uniquePosts = newPosts.distinctBy { it.id }
         differ.submitList(uniquePosts)
+        preloadFeedPreviews(uniquePosts)
         prebufferFirstVideo(uniquePosts)
     }
 
@@ -192,6 +233,7 @@ class PostsAdapter(
         my_storiesList.addAll(my_story)
         storiesList.addAll(stories_List)
         differ.submitList(merged)
+        preloadFeedPreviews(uniqueMorePosts)
         prebufferFirstVideo(uniqueMorePosts)
     }
 
@@ -526,21 +568,21 @@ class PostsAdapter(
             binding.postImage.visibility = View.VISIBLE
             binding.postImage.setBackgroundColor(android.graphics.Color.BLACK)
 
-            val raw = post.thumbnail?.trim()?.takeIf { it.isNotEmpty() }
-            if (raw == null || !isContextAlive()) {
+            val url = thumbnailUrlOf(post)
+            if (url == null || !isContextAlive()) {
                 binding.postImage.setImageDrawable(null)
                 return
             }
 
-            val url = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
-            val w = binding.root.context.resources.displayMetrics.widthPixels
+            val w = binding.root.context.resources.displayMetrics.widthPixels.coerceAtMost(1080)
             val h = binding.postMediaContainer.layoutParams.height.takeIf { it > 0 } ?: w
 
             Glide.with(binding.root)
                 .load(url)
                 .override(w, h)
-                .priority(Priority.HIGH)
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
+                .priority(Priority.IMMEDIATE)
+                .diskCacheStrategy(DiskCacheStrategy.DATA)
+                .dontAnimate()
                 .fitCenter()
                 .into(binding.postImage)
         }
@@ -812,19 +854,30 @@ class PostsAdapter(
                         postImage.visibility = View.VISIBLE
 
                         val rawImgUrl = mediaUrls.firstOrNull() ?: post.thumbnail ?: post.asset_url
-                        val imgUrl = if (!rawImgUrl.isNullOrEmpty() && !rawImgUrl.startsWith("http://") && !rawImgUrl.startsWith("https://")) {
-                            "https://$rawImgUrl"
-                        } else rawImgUrl
+                        val imgUrl = normalizeMediaUrl(rawImgUrl)
+                        val previewUrl = thumbnailUrlOf(post)
 
-                        Glide.with(root.context)
+                        val fullRequest = Glide.with(root.context)
                             .load(imgUrl)
-                            .override(width, calculatedHeight)
-                            .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(150))
+                            .override(width.coerceAtMost(1440), calculatedHeight.coerceAtMost(1800))
                             .error(R.drawable.app_logo)
                             .priority(Priority.HIGH)
                             .diskCacheStrategy(DiskCacheStrategy.ALL)
                             .fitCenter()
-                            .into(postImage)
+
+                        if (!previewUrl.isNullOrBlank() && previewUrl != imgUrl) {
+                            fullRequest.thumbnail(
+                                Glide.with(root.context)
+                                    .load(previewUrl)
+                                    .override(width.coerceAtMost(720), calculatedHeight.coerceAtMost(900))
+                                    .diskCacheStrategy(DiskCacheStrategy.DATA)
+                                    .priority(Priority.IMMEDIATE)
+                                    .dontAnimate()
+                            )
+                        } else {
+                            fullRequest.dontAnimate()
+                        }
+                        fullRequest.into(postImage)
                     }
                 }
 
