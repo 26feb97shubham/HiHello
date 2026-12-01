@@ -66,11 +66,24 @@ class PostsAdapter(
         return cachedUsername
     }
 
-    private fun videoUrlOf(post: Post): String? =
-        (post.playback_url ?: post.media?.firstOrNull()?.playback_url ?: post.asset_url)
+    /**
+     * Prefer the server-generated HLS playback URL. Empty strings must not block
+     * fallback to media-level playback_url or the original asset URL.
+     */
+    private fun videoUrlOf(post: Post): String? {
+        fun valid(value: String?): String? = value
             ?.trim()
-            ?.substringBefore(",")
             ?.takeIf { it.isNotEmpty() }
+            ?.substringBefore(",")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+        return valid(post.playback_url)
+            ?: post.media
+                ?.sortedBy { it.sort_order ?: 0 }
+                ?.firstNotNullOfOrNull { valid(it.playback_url) }
+            ?: valid(post.asset_url)
+    }
 
     companion object {
         private const val TYPE_POST = 0
@@ -1004,12 +1017,24 @@ object FeedPlayer {
     }
 
     private fun load(slot: Slot, url: String, startPositionMs: Long) {
-        val item = androidx.media3.common.MediaItem.fromUri(url)
+        val isHls = url.substringBefore('?').substringBefore('#')
+            .endsWith(".m3u8", ignoreCase = true)
+        val item = androidx.media3.common.MediaItem.Builder()
+            .setUri(url)
+            .apply {
+                // Explicit MIME type keeps HLS working when the CDN appends query parameters
+                // or does not return a useful Content-Type header.
+                if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            }
+            .build()
         val hls = hlsFactory
-        if (hls != null && url.contains(".m3u8", ignoreCase = true)) {
+        if (isHls && hls != null) {
+            // CacheDataSource is shared by the HLS playlist and every media segment.
+            // Media3 therefore fetches and buffers segments on demand instead of downloading
+            // the complete video as one MP4 file.
             slot.player.setMediaSource(hls.createMediaSource(item), startPositionMs)
         } else {
-            slot.player.setMediaItem(item, startPositionMs)   // MP4 fallback (asset_url)
+            slot.player.setMediaItem(item, startPositionMs) // progressive MP4 fallback
         }
         slot.player.prepare()
         slot.url = url
@@ -1054,7 +1079,10 @@ object FeedPlayer {
     }
 
     fun preload(context: Context, url: String) {
-        if (url.contains(".m3u8", ignoreCase = true)) return
+        // HLS must be prefetched by an ExoPlayer slot so its playlist and segment
+        // requests are parsed and cached correctly. Never cache an arbitrary byte
+        // range from the .m3u8 manifest as if it were a progressive MP4.
+        if (url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)) return
         synchronized(preloaded) { if (!preloaded.add(url)) return }
         val dataSourceFactory = factory(context)
         executor.execute {
