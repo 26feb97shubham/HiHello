@@ -21,11 +21,12 @@
         <!-- Media Container for Video Player -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/mediaContainer"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="0dp"
             android:background="@android:color/transparent"
             android:clipChildren="false"
             android:clipToPadding="false"
+            app:layout_constraintDimensionRatio="9:16"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -48,10 +49,11 @@
         <!-- Status Image: Centered Vertically with Equal Gap from Top and Bottom -->
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/storyImage"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="0dp"
-            android:adjustViewBounds="true"
+            android:adjustViewBounds="false"
             android:scaleType="fitCenter"
+            app:layout_constraintDimensionRatio="9:16"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
