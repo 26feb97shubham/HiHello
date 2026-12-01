@@ -19,6 +19,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import java.io.File
 
@@ -99,7 +100,7 @@ object BackgroundVideoRenderer {
                 .build()
             val transformer = Transformer.Builder(context.applicationContext).build()
             activeTransformer = transformer
-            val progressHolder = Transformer.ProgressHolder()
+            val progressHolder = ProgressHolder()
             val progressHandler = Handler(Looper.getMainLooper())
             val progressPoller = object : Runnable {
                 override fun run() {
