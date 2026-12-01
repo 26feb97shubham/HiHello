@@ -9,5 +9,6 @@ data class MyStory(
     val url: String? = null,
     val created_at: String? = null,
     val asset_type: String? = null,
-    val seen_count: Int? = null
+    val seen_count: Int? = null,
+    val playback_url: String? = null
 ) : Parcelable
