@@ -63,6 +63,7 @@ class AddReelViewModel : ViewModel() {
         val appContext = context.applicationContext
         val files = mediaFiles.filter { it.exists() && it.isFile && it.length() > 0L }
         if (files.isEmpty()) {
+            updateHomeUploadProgress(null)
             val message = "Selected media file is missing or empty"
             when (uploadType) {
                 "status" -> addStoryLiveData.postValue(Resources.error(message, null))
