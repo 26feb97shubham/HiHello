@@ -1510,6 +1510,19 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                         val newReels = data.payload.reels ?: mutableListOf()
 
                         if (newReels.isNotEmpty()) {
+                            // Warm the first HLS media chunk for each video in this API page.
+                            // The shared cache is also used by the active reels ExoPlayer.
+                            com.app.hihlo.ui.HomeNew.adapter.PostsAdapter.FeedPlayer.prebufferPage(
+                                requireContext().applicationContext,
+                                newReels.map { reel ->
+                                    com.app.hihlo.model.home.response.Post(
+                                        asset_type = "V",
+                                        playback_url = reel.playback_url,
+                                        asset_url = reel.assetUrl
+                                    )
+                                },
+                                pageSize = newReels.size
+                            )
 
                             if (currentPage == 1) {
                                 // First page → full reset
