@@ -63,8 +63,10 @@ class CreateCameraActivity : AppCompatActivity() {
     }
 
     private val galleryLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri -> uri?.let { returnMedia(it, selectedMode) } }
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) result.data?.data?.let { returnMedia(it, selectedMode) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,7 +149,11 @@ class CreateCameraActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
         }
-        controls.addView(actionButton("Gallery") { galleryLauncher.launch("image/* video/*") },
+        controls.addView(actionButton("Gallery") { galleryLauncher.launch(Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }) },
             LinearLayout.LayoutParams(90, 64))
         captureButton = Button(this).apply {
             text = "●"
@@ -260,12 +266,26 @@ class CreateCameraActivity : AppCompatActivity() {
     }
 
     private fun returnMedia(uri: Uri, mode: String) {
+        val mime = contentResolver.getType(uri).orEmpty()
+        val isVideo = mime.startsWith("video/") || uri.toString().endsWith(".mp4", true) ||
+            uri.toString().endsWith(".mov", true)
+        val localUri = if (uri.scheme == "file") uri else {
+            val suffix = if (isVideo) ".mp4" else ".jpg"
+            val copy = File(cacheDir, "create_gallery_" + System.currentTimeMillis() + suffix)
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    copy.outputStream().use { output -> input.copyTo(output) }
+                }
+                Uri.fromFile(copy)
+            } catch (_: Exception) {
+                Toast.makeText(this, "Unable to read selected media", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
         setResult(RESULT_OK, Intent().apply {
-            putExtra(EXTRA_MEDIA_URI, uri.toString())
+            putExtra(EXTRA_MEDIA_URI, localUri.toString())
             putExtra(EXTRA_MODE, mode)
-            putExtra(EXTRA_MEDIA_TYPE, if (contentResolver.getType(uri)?.startsWith("video/") == true ||
-                uri.toString().endsWith(".mp4", true)) "V" else "I")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(EXTRA_MEDIA_TYPE, if (isVideo) "V" else "I")
         })
         finish()
     }
