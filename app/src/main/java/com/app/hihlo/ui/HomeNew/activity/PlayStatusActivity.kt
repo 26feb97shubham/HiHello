@@ -535,16 +535,27 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
-            val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() } ?: story.asset_url
-            val playbackUrl = if (!playbackRawUrl.startsWith("http://") && !playbackRawUrl.startsWith("https://")) {
+            // playback_url is the streaming source for both HLS (.m3u8) and MP4.
+            // asset_url is used only as a backward-compatible fallback when playback_url is absent.
+            val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() }
+                ?: story.asset_url?.takeIf { it.isNotBlank() }
+                ?: run {
+                    playNext()
+                    return
+                }
+            val playbackUrl = if (!playbackRawUrl.startsWith("http://") &&
+                !playbackRawUrl.startsWith("https://")) {
                 "https://$playbackRawUrl"
             } else playbackRawUrl
-            val isHls = playbackUrl.substringBefore('?').substringBefore('#')
-                .endsWith(".m3u8", ignoreCase = true)
+            val playbackPath = playbackUrl.substringBefore('?').substringBefore('#')
+            val isHls = playbackPath.endsWith(".m3u8", ignoreCase = true)
+            val isMp4 = playbackPath.endsWith(".mp4", ignoreCase = true)
+
             val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
                 .setInitialBitrateEstimate(1_500_000L)
                 .build()
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                // Start playback with a small buffer; Media3 fetches subsequent data as needed.
                 .setBufferDurationsMs(1_000, 6_000, 250, 750)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
@@ -558,19 +569,26 @@ class PlayStatusActivity : AppCompatActivity() {
                 .build()
             binding.playerView.player = player
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+
             val mediaItem = MediaItem.Builder()
                 .setUri(playbackUrl.toUri())
                 .apply {
-                    if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    when {
+                        isHls -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                        isMp4 -> setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
+                    }
                 }
                 .build()
+
+            // Shared cache stores HLS segments or the MP4 byte ranges actually requested
+            // by ExoPlayer. ProgressiveMediaSource streams MP4 incrementally; it does not
+            // wait for a complete-file download before playback.
             val cacheFactory = com.app.hihlo.utils.VideoCacheManager.buildCacheDataSource(this)
-            val mediaSource = if (isHls) {
-                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(cacheFactory)
+            val mediaSource = when {
+                isHls -> androidx.media3.exoplayer.hls.HlsMediaSource.Factory(cacheFactory)
                     .setAllowChunklessPreparation(true)
                     .createMediaSource(mediaItem)
-            } else {
-                androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(cacheFactory)
+                else -> androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(cacheFactory)
                     .createMediaSource(mediaItem)
             }
             player?.setMediaSource(mediaSource)
