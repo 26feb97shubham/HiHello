@@ -75,6 +75,9 @@ class HomeActivity : BaseActivity<ActivityHomeBinding>(), ScrollDirectionListene
     private lateinit var navController: NavController
     private val CAMERA_MIC_PERMISSION_REQUEST_CODE = 100
     private val OVERLAY_PERMISSION_REQ_CODE = 123
+    private val CREATE_CAMERA_REQUEST = 7421
+    private var createGestureDownX = 0f
+    private var createGestureDownY = 0f
     var applyBottomBarPadding: Boolean = true
     var userImageUrl = ""
     val vm: CallStateViewModel by viewModels()
@@ -122,6 +125,60 @@ class HomeActivity : BaseActivity<ActivityHomeBinding>(), ScrollDirectionListene
         }
         if (intent != null) {
             handleIntent(intent)
+        }
+    }
+
+
+    /**
+     * Instagram-style create entry: swipe left from the Home feed to open
+     * the full-screen camera. Vertical scrolling and other destinations remain untouched.
+     */
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                createGestureDownX = event.rawX
+                createGestureDownY = event.rawY
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val dx = createGestureDownX - event.rawX
+                val dy = kotlin.math.abs(createGestureDownY - event.rawY)
+                val homeIsVisible = ::navController.isInitialized &&
+                    navController.currentDestination?.id == R.id.homeNewFragment
+                if (homeIsVisible && !isDrawerOpen() && dx > 120f &&
+                    dx > dy * 1.35f && createGestureDownX < resources.displayMetrics.widthPixels * 0.85f) {
+                    startActivityForResult(
+                        Intent(this, CreateCameraActivity::class.java),
+                        CREATE_CAMERA_REQUEST
+                    )
+                    return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    @Deprecated("Activity result compatibility with existing navigation flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != CREATE_CAMERA_REQUEST || resultCode != RESULT_OK || data == null) return
+        val mediaString = data.getStringExtra(CreateCameraActivity.EXTRA_MEDIA_URI) ?: return
+        val mode = data.getStringExtra(CreateCameraActivity.EXTRA_MODE) ?: "post"
+        val mediaType = data.getStringExtra(CreateCameraActivity.EXTRA_MEDIA_TYPE) ?: "I"
+        val mediaUri = Uri.parse(mediaString)
+        UserPreference.seletedUri = mediaUri
+        UserPreference.selectedMediaList.clear()
+        UserPreference.selectedMediaList.add(mediaUri)
+        UserPreference.selectedMediaType = mediaType
+        UserPreference.selectedMediaToUpload = if (mode == "reel") "reel" else "post"
+        UserPreference.selectedCropRatio = if (mode == "story" || mode == "instant") 3 else 2
+        try {
+            when (mode) {
+                "story", "instant" -> navController.navigate(R.id.action_homeNewFragment_to_newStoryFragment)
+                "live" -> Toast.makeText(this, "Live streaming needs server-side session integration.", Toast.LENGTH_LONG).show()
+                else -> navController.navigate(R.id.action_homeNewFragment_to_addReelFragment)
+            }
+        } catch (error: Exception) {
+            Toast.makeText(this, "Unable to open media editor: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
         }
     }
 
