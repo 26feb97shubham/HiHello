@@ -2662,7 +2662,7 @@ class AddReelFragment : Fragment() {
 
     //added new method for multi image upload
     private fun uploadImageToS3ForMulti(mediaFiles: List<File>) {
-        // Conversion and storage transfer run in the Activity-scoped ViewModel.
+        // Conversion and multipart upload run in the process-scoped upload pipeline.
         // Navigating back to Home immediately will not cancel this job.
         uploadImageToS3ForMultiPrepared(mediaFiles)
     }
