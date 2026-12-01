@@ -1011,6 +1011,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 //playVideo(reel.assetUrl, reel.lastPlaybackPosition)
                 // Re-entering a Reel after swiping starts playback from the beginning.
                 reel.lastPlaybackPosition = 0L
+                RTVariable.REELS_PLAYING_POSITION = 0L
                 playVideo(reel.mediaUrl(), 0L)
             }
         })
@@ -1561,6 +1562,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                             adapter.currentViewHolder = holder
                                         }
                                         restoredReel.lastPlaybackPosition = 0L
+                                        RTVariable.REELS_PLAYING_POSITION = 0L
                                         playVideo(restoredReel.mediaUrl(), 0L)
                                     }
                                 }
