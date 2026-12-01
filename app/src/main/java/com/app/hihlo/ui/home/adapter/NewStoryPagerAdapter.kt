@@ -300,7 +300,9 @@ class NewStoryPagerAdapter(
             }
         }
 
-        // Warm the next story while the current one is visible.
+    }
+
+    fun preloadNextStory(position: Int) {
         preloadNextStoryChunks(position + 1)
     }
 
