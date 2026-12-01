@@ -42,6 +42,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.app.hihlo.R
 import com.app.hihlo.base.BaseFragment
 import com.app.hihlo.databinding.FragmentReelsBinding
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.model.follow.request.FollowRequest
 import com.app.hihlo.model.get_reel_comments.response.Payload
 import com.app.hihlo.model.home.response.MyStory
@@ -1520,7 +1521,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                         if (newReels.isNotEmpty()) {
                             // Warm the first HLS media chunk for each video in this API page.
                             // The shared cache is also used by the active reels ExoPlayer.
-                            com.app.hihlo.ui.HomeNew.adapter.PostsAdapter.FeedPlayer.prebufferPage(
+                            FeedPlayer.prebufferPage(
                                 requireContext().applicationContext,
                                 newReels.map { reel ->
                                     com.app.hihlo.model.home.response.Post(
