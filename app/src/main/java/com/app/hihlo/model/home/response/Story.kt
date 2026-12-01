@@ -12,4 +12,5 @@ data class Story(
     val is_seen: Int?=null,
     val user_id: Int?=null,
     val userDetail: UserDetails?=null,
+    val playback_url: String?=null
 ):Parcelable
