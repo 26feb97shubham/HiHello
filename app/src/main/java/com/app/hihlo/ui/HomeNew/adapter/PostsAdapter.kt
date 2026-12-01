@@ -974,7 +974,7 @@ class PostsAdapter(
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object FeedPlayer {
     private const val CACHE_BYTES = 200L * 1024 * 1024
-    private const val PRELOAD_BYTES = 1024L * 1024
+    private const val PRELOAD_BYTES = 1024L * 1024 // bounded preview read
 
     private class Slot(val player: androidx.media3.exoplayer.ExoPlayer) {
         var url: String? = null
@@ -1116,7 +1116,7 @@ object FeedPlayer {
                 url ?: feedVideoUrlOf(post)
             }
             .distinct()
-            .take(pageSize.coerceAtLeast(0))
+            .take(1) // Warm only one upcoming video, never the whole feed page.
             .toList()
 
         urls.forEach { url ->
@@ -1160,7 +1160,7 @@ object FeedPlayer {
                             pagePrefetchSlot = null
                         }
                     }
-                    prefetchNextPageVideo(context, generation)
+                    // Stop after this one bounded prebuffer. Further videos are fetched on demand.
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
