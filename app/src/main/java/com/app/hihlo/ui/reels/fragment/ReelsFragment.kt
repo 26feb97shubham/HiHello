@@ -248,10 +248,10 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20000,
-                120000,
-                1000,
-                2000
+                1_500,
+                10_000,
+                250,
+                750
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -1302,10 +1302,18 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             adapter.currentViewHolder?.showThumbnail()
 
             //added later commented upside
-            val mediaItem = MediaItem.fromUri(validUrl)
+            val isHls = validUrl.substringBefore('?').substringBefore('#')
+                .endsWith(".m3u8", ignoreCase = true)
+            val mediaItem = MediaItem.Builder()
+                .setUri(validUrl)
+                .apply {
+                    if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                }
+                .build()
             val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-            val mediaSource = if (validUrl.contains(".m3u8")) {
+            val mediaSource = if (isHls) {
                 androidx.media3.exoplayer.hls.HlsMediaSource.Factory(cacheFactory)
+                    .setAllowChunklessPreparation(true)
                     .createMediaSource(mediaItem)
             } else {
                 ProgressiveMediaSource.Factory(cacheFactory).createMediaSource(mediaItem)
