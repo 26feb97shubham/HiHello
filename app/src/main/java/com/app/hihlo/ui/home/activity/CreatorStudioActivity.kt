@@ -5,9 +5,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Rect
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
@@ -40,7 +37,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.Executors
 
 /**
  * Local creator workspace. Preview tools are non-destructive; publishing hands the
@@ -459,47 +455,45 @@ class CreatorStudioActivity : AppCompatActivity() {
                     filterOverlay?.draw(canvas)
                     drawingLayer.draw(canvas)
                     overlay.draw(canvas)
-                    Thread {
-                        try {
-                            val overlayEffect = OverlayEffect(
-                                listOf(BitmapOverlay.createStaticBitmapOverlay(overlayBitmap))
-                            )
-                            val editedVideo = EditedMediaItem.Builder(MediaItem.fromUri(mediaUri))
-                                .setEffects(Effects(emptyList(), listOf(overlayEffect)))
+                    try {
+                        val overlayEffect = OverlayEffect(
+                            listOf(BitmapOverlay.createStaticBitmapOverlay(overlayBitmap))
+                        )
+                        val editedVideo = EditedMediaItem.Builder(MediaItem.fromUri(mediaUri))
+                            .setEffects(Effects(emptyList(), listOf(overlayEffect)))
+                            .build()
+                        val videoSequence = EditedMediaItemSequence.Builder(listOf(editedVideo)).build()
+                        val compositionBuilder = Composition.Builder(videoSequence)
+                        musicUri?.let { audioUri ->
+                            val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(audioUri))
+                                .setRemoveVideo(true)
                                 .build()
-                            val videoSequence = EditedMediaItemSequence.Builder(listOf(editedVideo)).build()
-                            val compositionBuilder = Composition.Builder(videoSequence)
-                            musicUri?.let { audioUri ->
-                                val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(audioUri))
-                                    .setRemoveVideo(true)
-                                    .build()
-                                val musicSequence = EditedMediaItemSequence.Builder(listOf(musicItem)).build()
-                                compositionBuilder.addSequence(musicSequence)
-                            }
-                            val composition = compositionBuilder.build()
-                            val exportTransformer = Transformer.Builder(this)
-                                .addListener(object : Transformer.Listener {
-                                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                                        overlayBitmap.recycle()
-                                        runOnUiThread { completeExport(output, button) }
-                                    }
-                                    override fun onError(
-                                        composition: Composition,
-                                        exportResult: ExportResult,
-                                        exportException: ExportException
-                                    ) {
-                                        overlayBitmap.recycle()
-                                        runOnUiThread { exportFailed(exportException, button) }
-                                    }
-                                })
-                                .build()
-                            transformer = exportTransformer
-                            exportTransformer.start(composition, output.absolutePath)
-                        } catch (error: Exception) {
-                            overlayBitmap.recycle()
-                            runOnUiThread { exportFailed(error, button) }
+                            val musicSequence = EditedMediaItemSequence.Builder(listOf(musicItem)).build()
+                            compositionBuilder.addSequence(musicSequence)
                         }
-                    }.start()
+                        val composition = compositionBuilder.build()
+                        val exportTransformer = Transformer.Builder(this)
+                            .addListener(object : Transformer.Listener {
+                                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                    overlayBitmap.recycle()
+                                    completeExport(output, button)
+                                }
+                                override fun onError(
+                                    composition: Composition,
+                                    exportResult: ExportResult,
+                                    exportException: ExportException
+                                ) {
+                                    overlayBitmap.recycle()
+                                    exportFailed(exportException, button)
+                                }
+                            })
+                            .build()
+                        transformer = exportTransformer
+                        exportTransformer.start(composition, output.absolutePath)
+                    } catch (error: Exception) {
+                        overlayBitmap.recycle()
+                        exportFailed(error, button)
+                    }
                 }
             } catch (error: Exception) {
                 runOnUiThread { exportFailed(error, button) }
