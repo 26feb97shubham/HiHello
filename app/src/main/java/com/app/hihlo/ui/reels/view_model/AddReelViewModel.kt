@@ -65,11 +65,13 @@ class AddReelViewModel : ViewModel() {
         sourceViewWidth: Int,
         sourceViewHeight: Int,
         colorMatrix: FloatArray?,
-        postHeightSize: Int
+        postHeightSize: Int,
+        uploadType: String = "post"
     ) {
         val appContext = context.applicationContext
-        val output = File(appContext.cacheDir, "HiHlo_post_render_${System.currentTimeMillis()}.mp4")
-        addPostLiveData.postValue(Resources.loading(null))
+        val output = File(appContext.cacheDir, "HiHlo_${uploadType}_render_${System.currentTimeMillis()}.mp4")
+        if (uploadType == "reel") addReelLiveData.postValue(Resources.loading(null))
+        else addPostLiveData.postValue(Resources.loading(null))
         updateHomeUploadProgress(0)
 
         BackgroundVideoRenderer.render(
@@ -92,7 +94,7 @@ class AddReelViewModel : ViewModel() {
                 enqueueBackgroundUpload(
                     context = appContext,
                     token = token,
-                    uploadType = "post",
+                    uploadType = uploadType,
                     assetType = "V",
                     caption = caption,
                     mediaFiles = listOf(renderedFile),
@@ -104,9 +106,9 @@ class AddReelViewModel : ViewModel() {
                 overlayBitmap?.takeIf { !it.isRecycled }?.recycle()
                 Log.e("BackgroundVideoRender", "Post video rendering failed", error)
                 updateHomeUploadProgress(null)
-                addPostLiveData.postValue(
-                    Resources.error(error.localizedMessage ?: "Video rendering failed", null)
-                )
+                val message = error.localizedMessage ?: "Video rendering failed"
+                if (uploadType == "reel") addReelLiveData.postValue(Resources.error(message, null))
+                else addPostLiveData.postValue(Resources.error(message, null))
             }
         )
     }
