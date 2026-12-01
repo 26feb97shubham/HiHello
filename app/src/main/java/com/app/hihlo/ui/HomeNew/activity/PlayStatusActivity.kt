@@ -468,14 +468,14 @@ class PlayStatusActivity : AppCompatActivity() {
         // page. Remaining segments are requested on demand during playback.
         FeedPlayer.prebufferPage(
             this,
-            user.stories.take(10).map { item ->
+            user.stories.drop(currentStoryIndex + 1).take(1).map { item ->
                 com.app.hihlo.model.home.response.Post(
                     asset_type = item.asset_type,
                     playback_url = item.playback_url,
                     asset_url = item.asset_url
                 )
             },
-            pageSize = minOf(10, user.stories.size)
+            pageSize = 1
         )
 
         viewModel.hitSeenStoryDataApi(
