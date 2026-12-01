@@ -100,7 +100,8 @@ class ApiRepository {
         caption: String,
         postHeightSize: Int,
         thumbnail: File,
-        mediaFiles: List<File>
+        mediaFiles: List<File>,
+        onProgress: ((Long, Long) -> Unit)? = null
     ): CommonResponse {
         return apiService.addPost(
             token = token,
@@ -108,7 +109,7 @@ class ApiRepository {
             caption = MultipartUtils.text(caption),
             postHeightSize = MultipartUtils.text(postHeightSize.toString()),
             thumbnail = MultipartUtils.mediaPart(thumbnail, "thumbnail"),
-            media = mediaFiles.map { MultipartUtils.mediaPart(it) }
+            media = mediaFiles.map { MultipartUtils.mediaPart(it, onProgress = onProgress) }
         )
     }
 
@@ -119,14 +120,15 @@ class ApiRepository {
         assetType: String,
         caption: String,
         thumbnail: File,
-        mediaFiles: List<File>
+        mediaFiles: List<File>,
+        onProgress: ((Long, Long) -> Unit)? = null
     ): CommonResponse {
         return apiService.addReel(
             token = token,
             assetType = MultipartUtils.text(assetType),
             caption = MultipartUtils.text(caption),
             thumbnail = MultipartUtils.mediaPart(thumbnail, "thumbnail"),
-            media = mediaFiles.map { MultipartUtils.mediaPart(it) }
+            media = mediaFiles.map { MultipartUtils.mediaPart(it, onProgress = onProgress) }
         )
     }
 
@@ -172,13 +174,14 @@ class ApiRepository {
         token: String,
         assetType: String,
         caption: String,
-        mediaFiles: List<File>
+        mediaFiles: List<File>,
+        onProgress: ((Long, Long) -> Unit)? = null
     ): AddStoryResponse {
         return service.addStory(
             token = token,
             assetType = MultipartUtils.text(assetType),
             caption = MultipartUtils.text(caption),
-            media = mediaFiles.map { MultipartUtils.mediaPart(it) }
+            media = mediaFiles.map { MultipartUtils.mediaPart(it, onProgress = onProgress) }
         )
     }
 
