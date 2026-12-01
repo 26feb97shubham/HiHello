@@ -473,6 +473,7 @@ class AddReelFragment : Fragment() {
             when (it.status) {
                 Status.SUCCESS -> {
                     if (it.data?.status == 1 && it.data.code == 200) {
+                        viewModel.updateHomeUploadProgress(null)
                         RTVariable.IS_MEDIA_UPLOADED = true
                         Toast.makeText(
                             requireContext(),
@@ -492,7 +493,10 @@ class AddReelFragment : Fragment() {
                 }
 
                 Status.LOADING -> {}
-                Status.ERROR -> Log.e("TAG", "Reel upload failed: ${it.message}")
+                Status.ERROR -> {
+                    viewModel.updateHomeUploadProgress(null)
+                    Log.e("TAG", "Reel upload failed: ${it.message}")
+                }
             }
         }
         viewModel.getAddPostLiveData().observe(viewLifecycleOwner) {
@@ -500,6 +504,7 @@ class AddReelFragment : Fragment() {
                 Status.SUCCESS -> {
                     showProgressPercentage(false)
                     if (it.data?.status == 1 && it.data.code == 200) {
+                        viewModel.updateHomeUploadProgress(null)
                         Log.e("POST>>>", "Response>> ${it.toString()}")
                         RTVariable.IS_MEDIA_UPLOADED = true
                         Toast.makeText(
@@ -524,6 +529,7 @@ class AddReelFragment : Fragment() {
                 Status.LOADING -> {}
                 Status.ERROR -> {
                     showProgressPercentage(false)
+                    viewModel.updateHomeUploadProgress(null)
                     Log.e("TAG", "Post upload failed: ${it.message}")
                 }
             }
