@@ -18,7 +18,6 @@ import androidx.core.view.isVisible
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
 import com.app.hihlo.databinding.NewStoryItemBinding
@@ -26,6 +25,7 @@ import com.app.hihlo.model.chat.Messages
 import com.app.hihlo.model.home.response.Story
 import com.app.hihlo.utils.CommonUtils
 import com.app.hihlo.utils.VideoCacheManager
+import com.app.hihlo.utils.VideoStreamingSourceFactory
 import com.app.hihlo.utils.getString
 import com.bumptech.glide.Glide
 
@@ -358,10 +358,11 @@ class NewStoryPagerAdapter(
         sharedPlayer.clearMediaItems()
         sharedPlayer.seekTo(0)
 
-        val mediaItem = MediaItem.fromUri(videoUrl)
         val cacheFactory = VideoCacheManager.buildCacheDataSource(context)
-        val mediaSource = ProgressiveMediaSource.Factory(cacheFactory)
-            .createMediaSource(mediaItem)
+        val mediaSource = VideoStreamingSourceFactory.create(
+            url = videoUrl,
+            dataSourceFactory = cacheFactory
+        )
 
         sharedPlayer.setMediaSource(mediaSource)
         sharedPlayer.prepare()
