@@ -383,7 +383,9 @@ class SecondStoryFragment : Fragment() {
                 storyImage.isVisible = false
                 playerView.isVisible = true
                 storySeekBar.isVisible = false
-                setupPlayer(story.asset_url ?: "")
+                val playbackUrl = story.playback_url?.takeIf { it.isNotBlank() }
+                    ?: story.asset_url.orEmpty()
+                setupPlayer(playbackUrl)
             }
         }
 
