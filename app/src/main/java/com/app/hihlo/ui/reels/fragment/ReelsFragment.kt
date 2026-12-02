@@ -113,6 +113,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     private var lastRefreshTime = 0L
     private lateinit var bottomSheetFragment: UploadMediaBottomSheet
     private lateinit var exoPlayer: ExoPlayer
+    private var usingSharedFeedPlayer = false
+    private var sharedReelListener: Player.Listener? = null
     private lateinit var adapter: ReelAdapter
     private var reelsList: MutableList<Reel> = mutableListOf()
     private val viewModel: ReelsViewModel by viewModels()
@@ -645,71 +647,74 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             }
         )
 
-        exoPlayer.addListener(object : Player.Listener {
-            private fun getActiveHolder(): ReelAdapter.ReelViewHolder? {
-                return adapter.currentViewHolder ?: (binding.viewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)?.findViewHolderForAdapterPosition(binding.viewPager.currentItem) as? ReelAdapter.ReelViewHolder
+        // The shared prefetch player listener is attached when a Reel is acquired.)
+    }
+
+    private fun bindSharedReelPlayer(sharedPlayer: ExoPlayer) {
+        if (::exoPlayer.isInitialized) {
+            sharedReelListener?.let { exoPlayer.removeListener(it) }
+        }
+        if (!usingSharedFeedPlayer && ::exoPlayer.isInitialized && exoPlayer !== sharedPlayer) {
+            exoPlayer.release()
+        }
+        exoPlayer = sharedPlayer
+        usingSharedFeedPlayer = true
+        if (::adapter.isInitialized) adapter.setPlayer(sharedPlayer)
+
+        val listener = object : Player.Listener {
+            private fun activeHolder(): ReelAdapter.ReelViewHolder? {
+                return adapter.currentViewHolder
+                    ?: (binding.viewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)
+                        ?.findViewHolderForAdapterPosition(binding.viewPager.currentItem) as? ReelAdapter.ReelViewHolder
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                val holder = getActiveHolder() ?: return
-
+                val holder = activeHolder() ?: return
                 when (state) {
-                    Player.STATE_BUFFERING -> {
-                        holder.showLoader()
-                    }
-
+                    Player.STATE_BUFFERING -> holder.hideLoader()
                     Player.STATE_READY -> {
                         holder.playerView.alpha = 1f
                         holder.hideLoader()
                         startProgressUpdates()
                     }
-
                     Player.STATE_ENDED -> {
                         exoPlayer.seekTo(0)
                         exoPlayer.play()
-                    }
-
-                    Player.STATE_IDLE -> {
                     }
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    val holder = getActiveHolder()
-                    holder?.playerView?.alpha = 1f
-                    holder?.hideLoader()
+                    activeHolder()?.let {
+                        it.playerView.alpha = 1f
+                        it.hideLoader()
+                    }
                     startProgressUpdates()
                 }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                Log.e("REELS_EXO", "ExoPlayer Error: ${error.message}", error)
-                getActiveHolder()?.hideLoader()
-                try {
-                    val pos = exoPlayer.currentPosition
-                    exoPlayer.prepare()
-                    if (pos > 0) exoPlayer.seekTo(pos)
-                    exoPlayer.play()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+                Log.e("REELS_EXO", "Shared Reel player error: ${error.message}", error)
+                activeHolder()?.hideLoader()
             }
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
-                getActiveHolder()?.playerView?.let { pv ->
-                    pv.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                }
+                activeHolder()?.playerView?.resizeMode =
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
 
             override fun onRenderedFirstFrame() {
-                val holder = getActiveHolder()
-                holder?.playerView?.alpha = 1f
-                holder?.hideLoader()
-                holder?.hideThumbnail()
+                activeHolder()?.let {
+                    it.playerView.alpha = 1f
+                    it.hideLoader()
+                    it.hideThumbnail()
+                }
                 startProgressUpdates()
             }
-        })
+        }
+        sharedReelListener = listener
+        sharedPlayer.addListener(listener)
     }
 
     fun openSideOptions(reelId: Int, position: Int, view: View) {
@@ -977,8 +982,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     }
                 }
 
-                exoPlayer.stop()
-                exoPlayer.clearMediaItems()
+                exoPlayer.pause()
 
                 val newHolder = rv?.findViewHolderForAdapterPosition(position) as? ReelAdapter.ReelViewHolder
                 if (newHolder != null) {
@@ -1324,16 +1328,15 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             else -> "https://$url"
         }
         try {
-            adapter.currentViewHolder?.showThumbnail()
-
-            //added later commented upside
-            val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-            val mediaSource = com.app.hihlo.utils.VideoStreamingSourceFactory.create(
-                url = validUrl,
-                dataSourceFactory = cacheFactory
-            )
-            exoPlayer.setMediaSource(mediaSource)
-            exoPlayer.prepare()
+            // Acquire the exact player slot that has already prefetched this URL.
+            // If it is not ready yet, the same shared cache/player continues loading it.
+            val sharedPlayer = FeedPlayer.acquire(requireContext(), validUrl, resumePosition)
+            bindSharedReelPlayer(sharedPlayer)
+            adapter.currentViewHolder?.let {
+                it.playerView.setKeepContentOnPlayerReset(true)
+                it.showThumbnail()
+                it.attachPlayer()
+            }
 
             if (RTVariable.REELS_PLAYING_POSITION == 0L) {
                 RTVariable.REELS_PLAYING_POSITION = 0L
