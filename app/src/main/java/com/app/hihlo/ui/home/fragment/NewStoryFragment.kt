@@ -21,8 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -57,7 +56,6 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
     private var currentPage = 0
     private val delayMillis = 6000L // 3 seconds
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var exoPlayer: ExoPlayer
     private val viewModel: NewStoryViewModel by viewModels()
     private var isKeyboardVisible = false
     private var lastInsets: WindowInsetsCompat? = null
@@ -164,25 +162,8 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
     @SuppressLint("ClickableViewAccessibility")
     private fun initViews() {
         binding.sideOptions.bringToFront()
-        exoPlayer = ExoPlayer.Builder(requireContext()).build()
-        exoPlayer.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                when (state) {
-                    Player.STATE_BUFFERING -> {
-                        getCurrentViewHolder()?.binding?.videoLoader?.visibility = View.VISIBLE
-                    }
-                    Player.STATE_READY -> {
-                        getCurrentViewHolder()?.binding?.videoLoader?.visibility = View.GONE
-                    }
-                    Player.STATE_ENDED -> {
-                        onVideoEnd()
-                    }
-                }
-            }
-        })
-
-
-        adapter = NewStoryPagerAdapter(requireContext(), storyList, exoPlayer, this)
+        FeedPlayer.warmUp(requireContext())
+        adapter = NewStoryPagerAdapter(requireContext(), storyList, this)
         binding.storyViewPager.adapter = adapter
         binding.storyViewPager.offscreenPageLimit = 1
         binding.storyViewPager.setCurrentItem(currentPage, false)
@@ -254,21 +235,17 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
         handler.removeCallbacks(slideRunnable)
         if (::adapter.isInitialized) adapter.releasePreloader()
 
-        try {
-            if (::exoPlayer.isInitialized) {
-                exoPlayer.stop()
-                exoPlayer.release()
-            }
-        } catch (e: Exception) {
-            Log.e("ExoPlayer", "Error releasing player: ${e.message}")
-        }
+        // Shared FeedPlayer is application-owned; only detach this fragment's adapter.
     }
 
     override fun onPause() {
+        if (::adapter.isInitialized) adapter.pauseActivePlayer()
         super.onPause()
-        if (::exoPlayer.isInitialized) {
-            exoPlayer.pause()
-        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::adapter.isInitialized && !isKeyboardVisible) adapter.resumeActivePlayer()
     }
 
     override fun onVideoEnd() {
