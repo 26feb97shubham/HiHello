@@ -1023,7 +1023,7 @@ object FeedPlayer {
                 )
                 .setLoadControl(
                     androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(2_500, 8_000, 250, 1_000)
+                        .setBufferDurationsMs(2_500, 8_000, 2_000, 2_000)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
                 )
