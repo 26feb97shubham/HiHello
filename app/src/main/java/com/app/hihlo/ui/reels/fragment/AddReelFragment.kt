@@ -863,124 +863,10 @@ class AddReelFragment : Fragment() {
             }
 
             uploadButton.setOnClickListener {
-                // Navigate away before any crop/bitmap/render preparation can block the UI.
-                // The editor fragment remains alive for the posted task during its exit transition.
-                val uploadHomeActivity = activity as? HomeActivity
-                val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
-                if (shouldReturnHome) uploadHomeActivity?.popBackToHome()
-
-                Handler(Looper.getMainLooper()).postDelayed({
-                val mediaList = UserPreference.selectedMediaList
-                if (mediaList.size <= 1) {
-                    // Single upload (Image or Video)
-                    if (UserPreference.selectedMediaType == "I") {
-                        if (selectedImageView.width > 0 && selectedImageView.height > 0) {
-                            val baseBitmap = selectedImageView.getCroppedBitmap()
-//
-                            val compositeBitmap = Bitmap.createBitmap(
-                                baseBitmap.width,
-                                baseBitmap.height,
-                                Bitmap.Config.ARGB_8888
-                            )
-                            val canvas = Canvas(compositeBitmap)
-                            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                            if (activeColorFilter != null) {
-                                paint.colorFilter = activeColorFilter
-                            }
-                            canvas.drawBitmap(baseBitmap, 0f, 0f, paint)
-
-                            if (overlayContainer.childCount > 0 && overlayContainer.width > 0 && overlayContainer.height > 0) {
-                                val scaleX =
-                                    compositeBitmap.width.toFloat() / overlayContainer.width.toFloat()
-                                val scaleY =
-                                    compositeBitmap.height.toFloat() / overlayContainer.height.toFloat()
-                                canvas.save()
-                                canvas.scale(scaleX, scaleY)
-                                overlayContainer.draw(canvas)
-                                canvas.restore()
-                            }
-
-                            val file = File(
-                                requireContext().cacheDir,
-                                "cropped_post_${System.currentTimeMillis()}.jpg"
-                            )
-                            val out = java.io.FileOutputStream(file)
-                            compositeBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                            out.flush()
-                            out.close()
-                            compositeBitmap.recycle()
-                            uploadImage(imageFile = file, UserPreference.selectedMediaType)
-                        } else {
-                            val file =
-                                MediaUtils.uriToFile(UserPreference.seletedUri, requireActivity())
-                            uploadImage(imageFile = file, UserPreference.selectedMediaType)
-                        }
-                    } else {
-
-                        if (UserPreference.selectedMediaToUpload == "post") {
-                            // Post Video must always be rendered so the selected
-                            // ratio is physically applied to the uploaded MP4.
-                            renderVideoWithOverlaysAndUpload(UserPreference.seletedUri)
-                        } else {
-                            // Keep existing Reel behavior unchanged.
-                            val hasTransformations =
-                                Math.abs(binding.videoPlayerView.scaleX - 1f) > 0.01f ||
-                                        Math.abs(binding.videoPlayerView.rotation) > 0.5f ||
-                                        Math.abs(binding.videoPlayerView.translationX) > 1f ||
-                                        Math.abs(binding.videoPlayerView.translationY) > 1f
-
-                            val hasOverlays =
-                                overlayContainer.childCount > 0 || activeColorFilter != null || hasTransformations
-
-                            if (hasOverlays) {
-                                renderVideoWithOverlaysAndUpload(UserPreference.seletedUri)
-                            } else {
-                                val file =
-                                    if (UserPreference.seletedUri.scheme == "file" || UserPreference.seletedUri.path?.startsWith(
-                                            "/"
-                                        ) == true
-                                    ) {
-                                        val f = File(UserPreference.seletedUri.path ?: "")
-
-                                        if (f.exists() && f.length() > 0) {
-                                            f
-                                        } else {
-                                            MediaUtils.uriToFile(
-                                                UserPreference.seletedUri,
-                                                requireActivity()
-                                            )
-                                        }
-                                    } else {
-                                        MediaUtils.uriToFile(
-                                            UserPreference.seletedUri,
-                                            requireActivity()
-                                        )
-                                    }
-                                uploadImage(imageFile = file, UserPreference.selectedMediaType)
-                            }
-                        }
-                    }
-                } else {
-                    // Multi-image upload
-                    val croppedFiles = preparedMultiPhotoFiles
-                    if (croppedFiles.size == mediaList.size) {
-                        uploadedUrls.clear()
-                        totalToUpload = croppedFiles.size
-                        showProgressPercentage(true)
-                        uploadImageToS3ForMulti(croppedFiles)
-                        /*croppedFiles.forEachIndexed { index, file ->
-                            uploadImageToS3ForMulti(requireContext(), file, index)
-                        }*/
-                    } else {
-                        Toast.makeText(
-                            requireContext(),
-                            "Error preparing images",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            }, 50L)
-
+                if (!uploadButton.isEnabled) return@setOnClickListener
+                uploadButton.isEnabled = false
+                uploadButton.text = "Uploading..."
+                enqueueSelectedMediaAndReturnHome()
             }
 
             // Ratio selector
@@ -1062,7 +948,133 @@ class AddReelFragment : Fragment() {
         )
     }
 
-//    private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
+//
+
+    private var isUploadEnqueued = false
+
+    /**
+     * Snapshot only the editor state that must be read from Views, enqueue all
+     * expensive preparation/upload work on the process-scoped worker, then return
+     * Home. No delayed callback is allowed to touch this Fragment after navigation.
+     */
+    private fun enqueueSelectedMediaAndReturnHome() {
+        if (isUploadEnqueued) return
+
+        val appContext = requireContext().applicationContext
+        val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(), LOGIN_DATA
+        )?.payload?.authToken.orEmpty()
+        val uploadType = when (UserPreference.selectedMediaToUpload) {
+            "status", "story" -> "status"
+            "reel" -> "reel"
+            else -> "post"
+        }
+        val captionText = binding.caption.text?.toString().orEmpty()
+        val mediaList = UserPreference.selectedMediaList.toList()
+        val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
+
+        try {
+            check(token != "Bearer " && token.isNotBlank()) { "Your session has expired. Please log in again." }
+            isUploadEnqueued = true
+
+            when {
+                mediaList.size > 1 -> {
+                    val preparedFiles = preparedMultiPhotoFiles.toList()
+                    check(preparedFiles.size == mediaList.size && preparedFiles.all { it.exists() && it.length() > 0L }) {
+                        "Images are still being prepared. Please try again."
+                    }
+                    viewModel.enqueueBackgroundUpload(
+                        context = appContext,
+                        token = token,
+                        uploadType = uploadType,
+                        assetType = MultipartUtils.resolveAssetType(preparedFiles),
+                        caption = captionText,
+                        mediaFiles = preparedFiles,
+                        thumbnailFile = null,
+                        postHeightSize = UserPreference.selectedCropRatio
+                    )
+                }
+
+                UserPreference.selectedMediaType == "I" -> {
+                    // View snapshots are captured before navigation; composition and
+                    // JPEG encoding happen on the process-scoped IO worker.
+                    val sourceBitmap = binding.selectedImageView.getCroppedBitmap()
+                    val overlayView = binding.overlayContainer
+                    val overlayBitmap = if (
+                        overlayView.childCount > 0 && overlayView.width > 0 && overlayView.height > 0
+                    ) {
+                        Bitmap.createBitmap(
+                            sourceBitmap.width,
+                            sourceBitmap.height,
+                            Bitmap.Config.ARGB_8888
+                        ).also { bitmap ->
+                            val canvas = Canvas(bitmap)
+                            canvas.scale(
+                                sourceBitmap.width.toFloat() / overlayView.width,
+                                sourceBitmap.height.toFloat() / overlayView.height
+                            )
+                            overlayView.draw(canvas)
+                        }
+                    } else null
+
+                    viewModel.enqueueBackgroundImageUpload(
+                        context = appContext,
+                        token = token,
+                        uploadType = uploadType,
+                        caption = captionText,
+                        sourceBitmap = sourceBitmap,
+                        overlayBitmap = overlayBitmap,
+                        colorMatrix = activeColorMatrix?.copyOf(),
+                        postHeightSize = UserPreference.selectedCropRatio
+                    )
+                }
+
+                else -> {
+                    val sourceUri = UserPreference.seletedUri
+                    val playerView = binding.videoPlayerView
+                    val hasTransformations =
+                        kotlin.math.abs(playerView.scaleX - 1f) > 0.01f ||
+                            kotlin.math.abs(playerView.rotation) > 0.5f ||
+                            kotlin.math.abs(playerView.translationX) > 1f ||
+                            kotlin.math.abs(playerView.translationY) > 1f
+                    val hasOverlays = overlayContainer.childCount > 0 ||
+                        activeColorFilter != null || hasTransformations
+
+                    if (uploadType == "post" || hasOverlays) {
+                        // Video render captures its view state now; Media3 rendering
+                        // and upload continue independently after this Fragment closes.
+                        renderVideoWithOverlaysAndUpload(sourceUri)
+                    } else {
+                        viewModel.enqueueBackgroundUriUpload(
+                            context = appContext,
+                            sourceUri = sourceUri,
+                            token = token,
+                            uploadType = uploadType,
+                            assetType = "V",
+                            caption = captionText,
+                            postHeightSize = UserPreference.selectedCropRatio
+                        )
+                    }
+                }
+            }
+
+            if (shouldReturnHome) {
+                (activity as? HomeActivity)?.popBackToHome()
+            }
+        } catch (error: Exception) {
+            isUploadEnqueued = false
+            binding.uploadButton.isEnabled = true
+            binding.uploadButton.text = "Upload"
+            Toast.makeText(
+                requireContext(),
+                error.localizedMessage ?: "Unable to start upload. Please try again.",
+                Toast.LENGTH_LONG
+            ).show()
+            Log.e("AddReelFragment", "Unable to enqueue selected media", error)
+        }
+    }
+
+    private fun renderVideoWithOverlaysAndUpload(sourceUri: Uri) {
 //        val durationMs = getVideoDuration(sourceUri)
 //        showProgressPercentage(true)
 //        val width = (binding.pagerContainer.width / 2) * 2
@@ -1248,9 +1260,7 @@ class AddReelFragment : Fragment() {
             }
         )
 
-        // No converting/editor screen. The Activity-scoped ViewModel owns the render
-        // callback and continues into multipart upload after Home is shown.
-        (requireActivity() as? HomeActivity)?.popBackToHome()
+        // Caller returns Home after this process-scoped render job is queued.
     }
 
     private fun renderVideoWithOverlaysAndUploadLegacy(sourceUri: Uri) {
