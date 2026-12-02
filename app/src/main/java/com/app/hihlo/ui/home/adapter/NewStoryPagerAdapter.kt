@@ -136,9 +136,17 @@ class NewStoryPagerAdapter(
                     storySeekBar.isVisible = false
 
                     stopSeekBar() // Just in case
-                    val playbackUrl = otherStoryData.playback_url?.takeIf { it.isNotBlank() }
-                        ?: otherStoryData.asset_url.orEmpty()
-                    setupPlayer(playbackUrl, binding)
+                    val playbackUrl = otherStoryData.playback_url
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                    if (playbackUrl != null) {
+                        setupPlayer(playbackUrl, binding)
+                    } else {
+                        sharedPlayer.stop()
+                        sharedPlayer.clearMediaItems()
+                        playerView.isVisible = false
+                        videoLoader.isVisible = false
+                    }
                 }
 //                sideOptions.setOnClickListener {
 //                    listener.onSideOptionClicked()
@@ -294,9 +302,17 @@ class NewStoryPagerAdapter(
                 storySeekBar.isVisible = false
 
                 stopSeekBar()
-                val playbackUrl = story.playback_url?.takeIf { it.isNotBlank() }
-                    ?: story.asset_url.orEmpty()
-                setupPlayer(playbackUrl, binding)
+                val playbackUrl = story.playback_url
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                if (playbackUrl != null) {
+                    setupPlayer(playbackUrl, binding)
+                } else {
+                    sharedPlayer.stop()
+                    sharedPlayer.clearMediaItems()
+                    playerView.isVisible = false
+                    videoLoader.isVisible = false
+                }
             }
         }
 
@@ -310,8 +326,9 @@ class NewStoryPagerAdapter(
     private fun preloadNextStoryChunks(position: Int) {
         val nextStory = stories.getOrNull(position)
         val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
-            ?.let { it.playback_url?.takeIf { url -> url.isNotBlank() } ?: it.asset_url }
-            ?.takeIf { it.isNotBlank() }
+            ?.playback_url
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
         if (nextUrl == null) {
             releaseStoryPreloader()
             return

@@ -252,9 +252,15 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
                 playerView.isVisible=true
                 storyImage.isVisible=false
                 storySeekBar.isVisible=false
-                val playbackUrl = myStoryData.playback_url?.takeIf { it.isNotBlank() }
-                    ?: myStoryData.url.orEmpty()
-                setupPlayer(playbackUrl)
+                val playbackUrl = myStoryData.playback_url
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                if (playbackUrl != null) {
+                    setupPlayer(playbackUrl)
+                } else {
+                    playerView.isVisible = false
+                    binding.videoLoader.visibility = View.GONE
+                }
             }
         }
     }

@@ -387,9 +387,17 @@ class SecondStoryFragment : Fragment() {
                 storyImage.isVisible = false
                 playerView.isVisible = true
                 storySeekBar.isVisible = false
-                val playbackUrl = story.playback_url?.takeIf { it.isNotBlank() }
-                    ?: story.asset_url.orEmpty()
-                setupPlayer(playbackUrl)
+                val playbackUrl = story.playback_url
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                if (playbackUrl != null) {
+                    setupPlayer(playbackUrl)
+                } else {
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    playerView.isVisible = false
+                    videoLoader.isVisible = false
+                }
             }
         }
 
@@ -406,8 +414,9 @@ class SecondStoryFragment : Fragment() {
     private fun preloadNextStoryChunks(position: Int) {
         val nextStory = storyList.getOrNull(position)
         val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
-            ?.let { it.playback_url?.takeIf { url -> url.isNotBlank() } ?: it.asset_url }
-            ?.takeIf { it.isNotBlank() }
+            ?.playback_url
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
         if (nextUrl == null) {
             releaseStoryPreloader()
             return
