@@ -232,7 +232,7 @@ class StatusAdapter(
             if (position == 0) {
                 if (isUploading) return@setOnClickListener
                 getSelectedTheStory(
-                    if (item.isStoriesUploaded) 2 else 3,
+                    if (item.isStoriesUploaded || item.stories.isNotEmpty()) 2 else 3,
                     item,
                     position,
                     holder.binding.root

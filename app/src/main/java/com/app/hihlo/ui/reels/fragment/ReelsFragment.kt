@@ -963,6 +963,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 adapter.currentPlayingPosition = position
                 
                 val rv = binding.viewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView
+                // Clear the stale holder before the ViewPager creates/binds the new page.
+                adapter.currentViewHolder = null
                 for (i in 0 until (rv?.childCount ?: 0)) {
                     val child = rv?.getChildAt(i) ?: continue
                     val holder = rv.getChildViewHolder(child) as? ReelAdapter.ReelViewHolder ?: continue
@@ -980,6 +982,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
                 val newHolder = rv?.findViewHolderForAdapterPosition(position) as? ReelAdapter.ReelViewHolder
                 if (newHolder != null) {
+                    adapter.currentViewHolder = newHolder
                     newHolder.showThumbnail()
                     newHolder.showLoader()
                     newHolder.playerView.isVisible = true
@@ -990,11 +993,11 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     adapter.applyCornerRadiusToViewHolder(newHolder)
                     newHolder.updateMuteIcon()
                     newHolder.updateProgress(0f)
-                    adapter.currentViewHolder = newHolder
                 } else {
                     binding.viewPager.post {
                         val h = rv?.findViewHolderForAdapterPosition(position) as? ReelAdapter.ReelViewHolder
-                        if (h != null) {
+                        if (h != null && h.bindingAdapterPosition == binding.viewPager.currentItem) {
+                            adapter.currentViewHolder = h
                             h.showThumbnail()
                             h.showLoader()
                             h.playerView.isVisible = true
@@ -1005,7 +1008,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                             adapter.applyCornerRadiusToViewHolder(h)
                             h.updateMuteIcon()
                             h.updateProgress(0f)
-                            adapter.currentViewHolder = h
                         }
                     }
                 }
