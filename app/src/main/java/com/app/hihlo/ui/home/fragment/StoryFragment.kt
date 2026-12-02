@@ -408,7 +408,7 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
         exoPlayer = player
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (!isAdded || !::binding.isInitialized) return
+                if (!isAdded || view == null) return
                 when (state) {
                     Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
                     Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
@@ -420,7 +420,7 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
                 }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (isAdded && ::binding.isInitialized) {
+                if (isAdded && view != null) {
                     binding.videoLoader.visibility = View.GONE
                     Log.e("StoryPlayback", "Shared player error: ${error.message}")
                 }
