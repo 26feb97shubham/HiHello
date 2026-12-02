@@ -387,9 +387,17 @@ class SecondStoryFragment : Fragment() {
                 storyImage.isVisible = false
                 playerView.isVisible = true
                 storySeekBar.isVisible = false
-                val playbackUrl = story.playback_url?.takeIf { it.isNotBlank() }
-                    ?: story.asset_url.orEmpty()
-                setupPlayer(playbackUrl)
+                val playbackUrl = story.playback_url
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                if (playbackUrl != null) {
+                    setupPlayer(playbackUrl)
+                } else {
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    playerView.isVisible = false
+                    videoLoader.isVisible = false
+                }
             }
         }
 
