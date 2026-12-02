@@ -1018,6 +1018,19 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     }
                 }
 
+                // Keep only the next two Reels warm in the shared chunk cache.
+                // This runs on every swipe so old-page predictions are discarded.
+                FeedPlayer.prebufferPage(
+                    requireContext().applicationContext,
+                    currentReelsList.drop(position + 1).take(2).map { nextReel ->
+                        com.app.hihlo.model.home.response.Post(
+                            asset_type = "V",
+                            playback_url = nextReel.playback_url
+                        )
+                    },
+                    pageSize = 2
+                )
+
                 val reel = adapter.getReel(position) ?: currentReelsList.getOrNull(position) ?: return
                 RTVariable.REELS_POSITION = position
                 RTVariable.REELS_ID = reel.id.toString()

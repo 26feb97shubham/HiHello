@@ -1084,8 +1084,8 @@ object FeedPlayer {
 
     @Synchronized
     fun prebufferPage(context: Context, posts: List<Post>, pageSize: Int) {
-        // Keep one shared queue across Home, Reels and Stories. A newly arrived
-        // pagination page must not cancel chunks already queued by another surface.
+        // Keep a short predictive window. Preparing an entire API page competes
+        // with the foreground player for bandwidth, memory and decoder resources.
         val urls = posts.asSequence()
             .take(pageSize.coerceAtLeast(0))
             .filter { post ->
@@ -1094,29 +1094,50 @@ object FeedPlayer {
                     (post.playback_url?.isNotBlank() == true ||
                         post.media?.any { it.playback_url?.isNotBlank() == true } == true))
             }
-            .mapNotNull { post ->
-                // Shared resolver normalizes and prioritizes playback_url values only.
-                feedVideoUrlOf(post)
-            }
+            .mapNotNull(::feedVideoUrlOf)
             .distinct()
-            .take(10) // Prefetch the first chunk window for the whole API page.
+            .take(2)
             .toList()
 
-        // New visible-page requests take priority over older queued pages.
-        urls.asReversed().forEach { url ->
-            val alreadyLoaded = slots?.any { it.url == url } == true
-            if (!alreadyLoaded) {
-                // Move a still-pending URL to the front when its surface becomes active.
-                pagePrefetchQueue.remove(url)
-                while (pagePrefetchQueue.size >= 20) pagePrefetchQueue.removeLast()
-                pagePrefetchQueue.addFirst(url)
+        // Preserve an in-flight prefetch when it is still inside the new
+        // two-item window; otherwise cancel only the inactive slot.
+        val inFlightSlot = pagePrefetchSlot
+        val inFlightUrl = inFlightSlot?.url
+        if (inFlightSlot != null && inFlightUrl != null && inFlightUrl in urls) {
+            pagePrefetchQueue.clear()
+            urls.filter { url ->
+                url != inFlightUrl && slots?.none { it.url == url } != false
+            }.forEach { pagePrefetchQueue.addLast(it) }
+            return
+        }
+
+        // Every viewport change replaces stale predictions. The active player
+        // is never stopped or cleared by this prefetch operation.
+        pagePrefetchGeneration++
+        pagePrefetchListener?.let { listener ->
+            pagePrefetchSlot?.player?.removeListener(listener)
+        }
+        pagePrefetchListener = null
+        pagePrefetchSlot?.let { slot ->
+            if (slot !== active) {
+                slot.player.playWhenReady = false
+                slot.player.stop()
+                slot.player.clearMediaItems()
+                slot.url = null
             }
         }
-        if (pagePrefetchQueue.isEmpty() || pagePrefetchListener != null) return
+        pagePrefetchSlot = null
+        pagePrefetchQueue.clear()
+
+        urls.forEach { url ->
+            val alreadyPrepared = slots?.any { it.url == url } == true
+            if (!alreadyPrepared) pagePrefetchQueue.addLast(url)
+        }
+        if (pagePrefetchQueue.isEmpty()) return
+
         val appContext = context.applicationContext
         val generation = pagePrefetchGeneration
-        // Player/cache initialization is prepared off the UI thread; ExoPlayer
-        // instances are created back on the main looper.
+        // Initialize cache off-main; ExoPlayer instances are created on main.
         executor.execute {
             factory(appContext)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
