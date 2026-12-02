@@ -647,7 +647,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             }
         )
 
-        // The shared prefetch player listener is attached when a Reel is acquired.)
+        // The shared prefetch player listener is attached when a Reel is acquired.
     }
 
     private fun bindSharedReelPlayer(sharedPlayer: ExoPlayer) {
@@ -2316,7 +2316,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     override fun onDestroyView() {
         stopProgressUpdates()
         if (::exoPlayer.isInitialized) {
-            exoPlayer.release()
+            if (usingSharedFeedPlayer) exoPlayer.pause() else exoPlayer.release()
         }
         super.onDestroyView()
     }
