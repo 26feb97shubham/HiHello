@@ -98,6 +98,11 @@ class PlayStatusActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPlayStatusBinding
 
     private var player: ExoPlayer? = null
+    private val storyPlaybackListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED) playNext()
+        }
+    }
     private lateinit var userStoryList: ArrayList<StoryUser>
 
     private var currentUserIndex = 0
@@ -466,18 +471,28 @@ class PlayStatusActivity : AppCompatActivity() {
         setupProgressBars()
         val story = getCurrentStory()
 
-        // Prefetch only the initial HLS segment for videos in this user's story
-        // page. Remaining segments are requested on demand during playback.
+        // Queue upcoming Stories across the remaining users while this Story plays.
+        // The shared disk cache is reused by the Story ExoPlayer.
+        val upcomingStoryVideos = buildList {
+            for (userIndex in currentUserIndex until userStoryList.size) {
+                val storyUser = userStoryList[userIndex]
+                val firstStoryIndex = if (userIndex == currentUserIndex) currentStoryIndex else 0
+                storyUser.stories.drop(firstStoryIndex)
+                    .filter { it.asset_type.equals("V", ignoreCase = true) }
+                    .forEach { item ->
+                        add(
+                            com.app.hihlo.model.home.response.Post(
+                                asset_type = item.asset_type,
+                                playback_url = item.playback_url
+                            )
+                        )
+                    }
+            }
+        }
         FeedPlayer.prebufferPage(
             this,
-            user.stories.drop(currentStoryIndex + 1).take(1).map { item ->
-                com.app.hihlo.model.home.response.Post(
-                    asset_type = item.asset_type,
-                    playback_url = item.playback_url,
-                    asset_url = item.asset_url
-                )
-            },
-            pageSize = 1
+            upcomingStoryVideos,
+            pageSize = upcomingStoryVideos.size
         )
 
         viewModel.hitSeenStoryDataApi(
@@ -488,7 +503,7 @@ class PlayStatusActivity : AppCompatActivity() {
         )
 
         updateUIForStory(story)
-        releasePlayer()
+        resetPlayerForNextStory()
         handler.removeCallbacks(imageRunnable)
         progressHandler.removeCallbacksAndMessages(null)
 
@@ -536,10 +551,8 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
-            // playback_url is the streaming source for both HLS (.m3u8) and MP4.
-            // asset_url is used only as a backward-compatible fallback when playback_url is absent.
+            // Video playback must always use the server-generated playback_url.
             val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() }
-                ?: story.asset_url?.takeIf { it.isNotBlank() }
                 ?: run {
                     playNext()
                     return
@@ -556,20 +569,22 @@ class PlayStatusActivity : AppCompatActivity() {
                 .setInitialBitrateEstimate(1_500_000L)
                 .build()
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                // Start playback with a small buffer; Media3 fetches subsequent data as needed.
-                .setBufferDurationsMs(1_000, 6_000, 250, 750)
+                // Use the same initial buffer target as the prefetch player for cache reuse.
+                .setBufferDurationsMs(2_000, 8_000, 2_000, 2_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
-            player = ExoPlayer.Builder(this)
-                .setBandwidthMeter(bandwidthMeter)
-                .setLoadControl(loadControl)
-                .build()
-            player!!.trackSelectionParameters = player!!.trackSelectionParameters
-                .buildUpon()
-                .setMaxVideoBitrate(2_500_000)
-                .build()
-            binding.playerView.player = player
-            binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            if (player == null) {
+                player = ExoPlayer.Builder(this)
+                    .setBandwidthMeter(bandwidthMeter)
+                    .setLoadControl(loadControl)
+                    .build()
+                player!!.trackSelectionParameters = player!!.trackSelectionParameters
+                    .buildUpon()
+                    .setMaxVideoBitrate(2_500_000)
+                    .build()
+            }
+            if (binding.playerView.player !== player) binding.playerView.player = player
+            binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
             // Shared source: HLS segments or progressive MP4 byte-range reads,
             // cached through the application-wide VideoCacheManager.
@@ -578,6 +593,8 @@ class PlayStatusActivity : AppCompatActivity() {
                 url = playbackUrl,
                 dataSourceFactory = cacheFactory
             )
+            player?.removeListener(storyPlaybackListener)
+            player?.addListener(storyPlaybackListener)
             player?.setMediaSource(mediaSource)
             player?.prepare()
 
@@ -598,11 +615,6 @@ class PlayStatusActivity : AppCompatActivity() {
 
             player?.play()
             startVideoProgress()
-            player?.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) playNext()
-                }
-            })
         }
     }
 
@@ -1076,7 +1088,17 @@ class PlayStatusActivity : AppCompatActivity() {
         binding.blurBackground.isVisible = false
     }
 
+    /** Stop the previous Story but retain the ExoPlayer instance for the next clip. */
+    private fun resetPlayerForNextStory() {
+        player?.let { current ->
+            current.playWhenReady = false
+            current.stop()
+            current.clearMediaItems()
+        }
+    }
+
     private fun releasePlayer() {
+        binding.playerView.player = null
         player?.release()
         player = null
     }

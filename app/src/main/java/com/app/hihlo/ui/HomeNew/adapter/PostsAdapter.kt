@@ -43,7 +43,7 @@ import com.app.hihlo.utils.LikeButtonSparkleHelper
 
 /**
  * Shared media URL resolver for feed playback and page prefetch.
- * Prefer HLS manifests so Media3 can request segments on demand.
+ * Use only server playback_url values; Media3 requests and caches HLS segments or MP4 byte ranges.
  */
 internal fun feedVideoUrlOf(post: Post): String? {
     fun valid(value: String?): String? = value
@@ -65,7 +65,6 @@ internal fun feedVideoUrlOf(post: Post): String? {
         ?: mediaPlaybackUrls.firstOrNull(::isHls)
         ?: valid(post.playback_url)
         ?: mediaPlaybackUrls.firstOrNull()
-        ?: valid(post.asset_url)
 }
 
 class PostsAdapter(
@@ -78,8 +77,8 @@ class PostsAdapter(
 
     private fun prebufferFirstVideo(posts: List<Post>) {
         val ctx = appContext ?: return
-        // Warm the first playable HLS chunk for videos in this API page, not the
-        // complete media files. FeedPlayer caps this to the requested page size.
+        // Warm the first playable chunks for a bounded set of videos in this API page.
+        // Full media files are never explicitly downloaded by this prefetch path.
         FeedPlayer.prebufferPage(ctx, posts, pageSize = 10)
     }
 
@@ -645,19 +644,11 @@ class PostsAdapter(
             val start = bindingAdapterPosition
             if (start == RecyclerView.NO_POSITION) return
             val ctx = binding.root.context
-            var buffered = false
-            val last = minOf(start + 4, postsList.lastIndex)
-            for (i in (start + 1)..last) {
-                val p = postsList[i]
-                if (p.asset_type?.uppercase() != "V") continue
-                val url = videoUrlOf(p) ?: continue
-                if (!buffered) {
-                    FeedPlayer.prebuffer(ctx, url)   // next video: a real player buffers it (HLS + MP4)
-                    buffered = true
-                } else {
-                    FeedPlayer.preload(ctx, url)     // later ones: first bytes into disk cache (MP4 only)
-                }
-            }
+            FeedPlayer.prebufferPage(
+                ctx,
+                postsList.drop(start + 1).take(4),
+                pageSize = 4
+            )
         }
 
         private var loaderShown = false
@@ -672,10 +663,8 @@ class PostsAdapter(
 
         private fun displayLoader() {
             loaderPending = false
-            if (!isContextAlive()) return
-            loaderShown = true
-            binding.videoLoader.visibility = View.VISIBLE
-            Glide.with(binding.root).asGif().load(R.drawable.spinner_gif).into(binding.videoLoader)
+            loaderShown = false
+            binding.videoLoader.visibility = View.GONE
         }
 
         private fun hideBufferingUI() {
@@ -979,7 +968,6 @@ class PostsAdapter(
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object FeedPlayer {
     private const val CACHE_BYTES = 200L * 1024 * 1024
-    private const val PRELOAD_BYTES = 1024L * 1024 // bounded preview read
 
     private class Slot(val player: androidx.media3.exoplayer.ExoPlayer) {
         var url: String? = null
@@ -987,7 +975,6 @@ object FeedPlayer {
     private var cacheFactory: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
     @Volatile private var slots: List<Slot>? = null
     private var active: Slot? = null
-    private val preloaded = HashSet<String>()
     private val pagePrefetchQueue = java.util.ArrayDeque<String>()
     private var pagePrefetchGeneration = 0
     private var pagePrefetchListener: androidx.media3.common.Player.Listener? = null
@@ -1036,7 +1023,7 @@ object FeedPlayer {
                 )
                 .setLoadControl(
                     androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(1_000, 3_000, 250, 500)
+                        .setBufferDurationsMs(2_500, 8_000, 2_000, 2_000)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
                 )
@@ -1096,14 +1083,8 @@ object FeedPlayer {
 
     @Synchronized
     fun prebufferPage(context: Context, posts: List<Post>, pageSize: Int) {
-        pagePrefetchGeneration++
-        pagePrefetchListener?.let { listener ->
-            pagePrefetchSlot?.player?.removeListener(listener)
-        }
-        pagePrefetchListener = null
-        pagePrefetchSlot = null
-        pagePrefetchQueue.clear()
-
+        // Keep one shared queue across Home, Reels and Stories. A newly arrived
+        // pagination page must not cancel chunks already queued by another surface.
         val urls = posts.asSequence()
             .take(pageSize.coerceAtLeast(0))
             .filter { post ->
@@ -1113,20 +1094,24 @@ object FeedPlayer {
                         post.media?.any { it.playback_url?.isNotBlank() == true } == true))
             }
             .mapNotNull { post ->
-                // playback_url is the preferred source. HLS URLs are streamed as
-                // media segments and cached by Media3; original_url is fallback only.
-                val url = post.playback_url?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: post.media?.sortedBy { it.sort_order ?: 0 }
-                        ?.firstNotNullOfOrNull { it.playback_url?.trim()?.takeIf(String::isNotEmpty) }
-                url ?: feedVideoUrlOf(post)
+                // Shared resolver normalizes and prioritizes playback_url values only.
+                feedVideoUrlOf(post)
             }
             .distinct()
-            .take(1) // Warm only one upcoming video, never the whole feed page.
+            .take(6) // Prefetch a bounded window of upcoming clips, never complete files.
             .toList()
 
-        urls.forEach { url ->
-            if (slots?.any { it.url == url } != true) pagePrefetchQueue.addLast(url)
+        // New visible-page requests take priority over older queued pages.
+        urls.asReversed().forEach { url ->
+            val alreadyLoaded = slots?.any { it.url == url } == true
+            if (!alreadyLoaded) {
+                // Move a still-pending URL to the front when its surface becomes active.
+                pagePrefetchQueue.remove(url)
+                while (pagePrefetchQueue.size >= 12) pagePrefetchQueue.removeLast()
+                pagePrefetchQueue.addFirst(url)
+            }
         }
+        if (pagePrefetchQueue.isEmpty() || pagePrefetchListener != null) return
         val appContext = context.applicationContext
         val generation = pagePrefetchGeneration
         // Player/cache initialization is prepared off the UI thread; ExoPlayer
@@ -1146,7 +1131,10 @@ object FeedPlayer {
         val nextUrl: String
         val slot: Slot
         synchronized(this) {
-            if (generation != pagePrefetchGeneration || pagePrefetchQueue.isEmpty()) return
+            if (generation != pagePrefetchGeneration ||
+                pagePrefetchQueue.isEmpty() ||
+                pagePrefetchListener != null
+            ) return
             val list = ensureSlots(context)
             slot = list.firstOrNull { it !== active } ?: return
             nextUrl = pagePrefetchQueue.removeFirst()
@@ -1165,7 +1153,9 @@ object FeedPlayer {
                             pagePrefetchSlot = null
                         }
                     }
-                    // Stop after this one bounded prebuffer. Further videos are fetched on demand.
+                    // Continue sequentially through the current API page. Each prepare
+                    // caches only Media3's initial HLS segments / progressive byte ranges. 
+                    prefetchNextPageVideo(context, generation)
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -1214,24 +1204,4 @@ object FeedPlayer {
         owner = null
     }
 
-    fun preload(context: Context, url: String) {
-        // HLS must be prefetched by an ExoPlayer slot so its playlist and segment
-        // requests are parsed and cached correctly. Never cache an arbitrary byte
-        // range from the .m3u8 manifest as if it were a progressive MP4.
-        if (url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)) return
-        synchronized(preloaded) { if (!preloaded.add(url)) return }
-        val dataSourceFactory = factory(context)
-        executor.execute {
-            try {
-                val dataSource = dataSourceFactory.createDataSource()
-                val spec = androidx.media3.datasource.DataSpec.Builder()
-                    .setUri(android.net.Uri.parse(url))
-                    .setLength(PRELOAD_BYTES)
-                    .build()
-                androidx.media3.datasource.cache.CacheWriter(dataSource, spec, null, null).cache()
-            } catch (e: Exception) {
-                synchronized(preloaded) { preloaded.remove(url) }
-            }
-        }
-    }
 }

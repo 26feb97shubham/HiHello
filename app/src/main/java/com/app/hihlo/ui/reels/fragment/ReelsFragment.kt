@@ -169,7 +169,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     }
     private fun Reel.mediaUrl(): String =
         if (assetType == "I") assetUrl
-        else (playback_url?.takeIf { it.isNotBlank() } ?: assetUrl)
+        else playback_url?.trim().orEmpty()
 
     private fun startProgressUpdates() {
         progressHandler.removeCallbacks(progressUpdateRunnable)
@@ -248,10 +248,10 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                1_500,
-                10_000,
-                250,
-                750
+                2_000,
+                8_000,
+                2_000,
+                2_000
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -279,6 +279,16 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             }
             viewPagerAdapter(mutableListOf())
             adapter.updateList(currentReelsList)
+            FeedPlayer.prebufferPage(
+                requireContext().applicationContext,
+                currentReelsList.map { reel ->
+                    com.app.hihlo.model.home.response.Post(
+                        asset_type = "V",
+                        playback_url = reel.playback_url
+                    )
+                },
+                pageSize = currentReelsList.size
+            )
 
             val savedReelPosition = UserDataManager.getReelsPosition(requireContext())
             val initialPos = (reelPosition.toIntOrNull() ?: savedReelPosition)
@@ -651,7 +661,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     Player.STATE_READY -> {
                         holder.playerView.alpha = 1f
                         holder.hideLoader()
-                        holder.hideThumbnail()
                         startProgressUpdates()
                     }
 
@@ -670,7 +679,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     val holder = getActiveHolder()
                     holder?.playerView?.alpha = 1f
                     holder?.hideLoader()
-                    holder?.hideThumbnail()
                     startProgressUpdates()
                 }
             }
@@ -1523,8 +1531,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                 newReels.map { reel ->
                                     com.app.hihlo.model.home.response.Post(
                                         asset_type = "V",
-                                        playback_url = reel.playback_url,
-                                        asset_url = reel.assetUrl
+                                        playback_url = reel.playback_url
                                     )
                                 },
                                 pageSize = newReels.size
