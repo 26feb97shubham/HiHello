@@ -141,7 +141,7 @@ class NewStoryPagerAdapter(
                         setupPlayer(playbackUrl, binding)
                     } else {
                         sharedPlayer?.stop()
-                        sharedPlayer.clearMediaItems()
+                        sharedPlayer?.clearMediaItems()
                         playerView.isVisible = false
                         videoLoader.isVisible = false
                     }
@@ -197,7 +197,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     pauseSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = false
+                    sharedPlayer?.playWhenReady = false
                 }
 
             } else {
@@ -205,7 +205,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     resumeSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = true
+                    sharedPlayer?.playWhenReady = true
                 }
             }
         }
@@ -220,7 +220,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     pauseSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = false
+                    sharedPlayer?.playWhenReady = false
                 }
 
             } else {
@@ -228,7 +228,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     resumeSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = true
+                    sharedPlayer?.playWhenReady = true
                 }
             }
         }
@@ -278,8 +278,8 @@ class NewStoryPagerAdapter(
             userLocation.text = story.userDetail?.city + ", " + (story.userDetail?.country ?: "")
 
             // Release player for image
-            sharedPlayer.pause()
-            sharedPlayer.clearMediaItems()
+            sharedPlayer?.pause()
+            sharedPlayer?.clearMediaItems()
 
             if (story.asset_type == "I") {
                 // Image story
@@ -306,8 +306,8 @@ class NewStoryPagerAdapter(
                 if (playbackUrl != null) {
                     setupPlayer(playbackUrl, binding)
                 } else {
-                    sharedPlayer.stop()
-                    sharedPlayer.clearMediaItems()
+                    sharedPlayer?.stop()
+                    sharedPlayer?.clearMediaItems()
                     playerView.isVisible = false
                     videoLoader.isVisible = false
                 }
@@ -340,10 +340,10 @@ class NewStoryPagerAdapter(
     }
 
     fun releasePreloader() {
-        currentPlayerListener?.let { sharedPlayer.removeListener(it) }
+        currentPlayerListener?.let { sharedPlayer?.removeListener(it) }
         currentPlayerListener = null
-        sharedPlayer.playWhenReady = false
-        sharedPlayer.pause()
+        sharedPlayer?.playWhenReady = false
+        sharedPlayer?.pause()
     }
 
     fun stopSeekBar() {
@@ -401,9 +401,9 @@ class NewStoryPagerAdapter(
         val validUrl = if (videoUrl.startsWith("http://") || videoUrl.startsWith("https://")) videoUrl else "https://$videoUrl"
         val player = FeedPlayer.acquire(context, validUrl, 0L)
         if (sharedPlayer !== player) {
-            currentPlayerListener?.let { sharedPlayer.removeListener(it) }
-            sharedPlayer.playWhenReady = false
-            sharedPlayer.pause()
+            currentPlayerListener?.let { sharedPlayer?.removeListener(it) }
+            sharedPlayer?.playWhenReady = false
+            sharedPlayer?.pause()
         }
         sharedPlayer = player
         binding.playerView.player = player
