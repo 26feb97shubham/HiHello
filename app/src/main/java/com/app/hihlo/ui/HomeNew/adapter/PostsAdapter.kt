@@ -540,27 +540,13 @@ class PostsAdapter(
 
         // FIX #1: never expose an empty PlayerView — keep a dark image there instead
         private fun showThumbnail(post: Post) {
-            binding.postVideo.alpha = 0f
-            binding.postImage.visibility = View.VISIBLE
-            binding.postImage.setBackgroundColor(android.graphics.Color.BLACK)
-
-            val url = thumbnailUrlOf(post)
-            if (url == null || !isContextAlive()) {
-                binding.postImage.setImageDrawable(null)
-                return
-            }
-
-            val w = binding.root.context.resources.displayMetrics.widthPixels.coerceAtMost(1080)
-            val h = binding.postMediaContainer.layoutParams.height.takeIf { it > 0 } ?: w
-
-            Glide.with(binding.root)
-                .load(url)
-                .override(w, h)
-                .priority(Priority.IMMEDIATE)
-                .diskCacheStrategy(DiskCacheStrategy.DATA)
-                .dontAnimate()
-                .fitCenter()
-                .into(binding.postImage)
+            // Video rows intentionally do not display a poster or thumbnail.
+            // Keep the last rendered PlayerView frame during player hand-off.
+            binding.postVideo.setKeepContentOnPlayerReset(true)
+            binding.postVideo.alpha = 1f
+            binding.postImage.animate().cancel()
+            binding.postImage.setImageDrawable(null)
+            binding.postImage.visibility = View.GONE
         }
 
         fun playVideo() {
@@ -616,6 +602,7 @@ class PostsAdapter(
                 p.seekTo(0L)
                 p.removeListener(playerListener)
             }
+            binding.postVideo.setKeepContentOnPlayerReset(true)
             binding.postVideo.player = null
             FeedPlayer.owner = null
             if (currentViewHolder === this) currentViewHolder = null
@@ -1071,6 +1058,11 @@ object FeedPlayer {
                 pagePrefetchListener = null
                 pagePrefetchSlot = null
             }
+        }
+        val previousActive = active
+        if (previousActive != null && previousActive !== slot) {
+            previousActive.player.playWhenReady = false
+            previousActive.player.pause()
         }
         slot.player.repeatMode = Player.REPEAT_MODE_ONE
         if (slot.url != url) load(slot, url, startPositionMs)
