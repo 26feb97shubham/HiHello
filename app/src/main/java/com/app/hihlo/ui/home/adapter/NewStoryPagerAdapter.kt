@@ -421,7 +421,7 @@ class NewStoryPagerAdapter(
                 when (state) {
                     androidx.media3.common.Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
                     androidx.media3.common.Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
-                    androidx.media3.common.Player.STATE_ENDED -> listener.onVideoEnd()
+                    androidx.media3.common.Player.STATE_ENDED -> this@NewStoryPagerAdapter.listener.onVideoEnd()
                 }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
