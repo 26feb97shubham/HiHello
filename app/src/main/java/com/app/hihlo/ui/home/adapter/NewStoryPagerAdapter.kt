@@ -18,15 +18,14 @@ import androidx.core.view.isVisible
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
 import com.app.hihlo.databinding.NewStoryItemBinding
 import com.app.hihlo.model.chat.Messages
 import com.app.hihlo.model.home.response.Story
+import com.app.hihlo.model.home.response.Post
 import com.app.hihlo.utils.CommonUtils
-import com.app.hihlo.utils.VideoCacheManager
-import com.app.hihlo.utils.VideoStreamingSourceFactory
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.utils.getString
 import com.bumptech.glide.Glide
 
@@ -34,7 +33,7 @@ import com.bumptech.glide.Glide
 class NewStoryPagerAdapter(
     private val context: Context,
     private val stories: List<Story>,
-    private val sharedPlayer: ExoPlayer,
+    sharedPlayer: ExoPlayer,
     private val listener: OnStoryActionListener
 ) :
     RecyclerView.Adapter<NewStoryPagerAdapter.StoryViewHolder>() {
@@ -45,8 +44,8 @@ class NewStoryPagerAdapter(
     private var seekBarDuration = 6000L
     private var isSeekBarRunning = false
     private var currentVisibleHolder: StoryViewHolder? = null
-    private var storyPreloader: ExoPlayer? = null
-    private var preloadingStoryUrl: String? = null
+    private var sharedPlayer: ExoPlayer = sharedPlayer
+    private var currentPlayerListener: androidx.media3.common.Player.Listener? = null
 
     private var lastWindowInsets: WindowInsetsCompat? = null
 
@@ -322,68 +321,18 @@ class NewStoryPagerAdapter(
         preloadNextStoryChunks(position + 1)
     }
 
-    @OptIn(UnstableApi::class)
     private fun preloadNextStoryChunks(position: Int) {
-        val nextStory = stories.getOrNull(position)
-        val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
-            ?.playback_url
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        if (nextUrl == null) {
-            releaseStoryPreloader()
-            return
+        val upcoming = stories.drop(position).take(2).map { story ->
+            Post(asset_type = story.asset_type, playback_url = story.playback_url)
         }
-
-        val validUrl = if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
-            nextUrl
-        } else {
-            "https://$nextUrl"
-        }
-        if (preloadingStoryUrl == validUrl) return
-        releaseStoryPreloader()
-
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_000, 2_500, 250, 500)
-            .build()
-        val player = ExoPlayer.Builder(context.applicationContext)
-            .setLoadControl(loadControl)
-            .build()
-        storyPreloader = player
-        preloadingStoryUrl = validUrl
-
-        player.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == androidx.media3.common.Player.STATE_READY && storyPreloader === player) {
-                    releaseStoryPreloader()
-                }
-            }
-
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                Log.w("StoryPreload", "Next story warm-up failed: ${error.message}")
-                if (storyPreloader === player) releaseStoryPreloader()
-            }
-        })
-
-        try {
-            val cacheFactory = VideoCacheManager.buildCacheDataSource(context.applicationContext)
-            player.setMediaSource(VideoStreamingSourceFactory.create(validUrl, cacheFactory))
-            player.prepare()
-            player.playWhenReady = false
-        } catch (error: Exception) {
-            Log.w("StoryPreload", "Unable to warm next story: ${error.message}")
-            releaseStoryPreloader()
-        }
-    }
-
-    private fun releaseStoryPreloader() {
-        val player = storyPreloader
-        storyPreloader = null
-        preloadingStoryUrl = null
-        player?.release()
+        FeedPlayer.prebufferPage(context.applicationContext, upcoming, pageSize = 2)
     }
 
     fun releasePreloader() {
-        releaseStoryPreloader()
+        currentPlayerListener?.let { sharedPlayer.removeListener(it) }
+        currentPlayerListener = null
+        sharedPlayer.playWhenReady = false
+        sharedPlayer.pause()
     }
 
     fun stopSeekBar() {
@@ -438,28 +387,36 @@ class NewStoryPagerAdapter(
 
     @OptIn(UnstableApi::class)
     private fun setupPlayer(videoUrl: String, binding: NewStoryItemBinding) {
-        if (currentVideoUrl == videoUrl && sharedPlayer.isPlaying) {
-            return  // Already playing this video
+        val validUrl = if (videoUrl.startsWith("http://") || videoUrl.startsWith("https://")) videoUrl else "https://$videoUrl"
+        val player = FeedPlayer.acquire(context, validUrl, 0L)
+        if (sharedPlayer !== player) {
+            currentPlayerListener?.let { sharedPlayer.removeListener(it) }
+            sharedPlayer.playWhenReady = false
+            sharedPlayer.pause()
         }
+        sharedPlayer = player
+        binding.playerView.player = player
 
-        currentVideoUrl = videoUrl
-
-        binding.playerView.player = sharedPlayer
-        sharedPlayer.stop()
-        sharedPlayer.clearMediaItems()
-        sharedPlayer.seekTo(0)
-
-        if (preloadingStoryUrl == videoUrl) releaseStoryPreloader()
-        val cacheFactory = VideoCacheManager.buildCacheDataSource(context)
-        val mediaSource = VideoStreamingSourceFactory.create(
-            url = videoUrl,
-            dataSourceFactory = cacheFactory
-        )
-
-        sharedPlayer.setMediaSource(mediaSource)
-        sharedPlayer.prepare()
-        sharedPlayer.playWhenReady = true
-
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (!binding.root.isAttachedToWindow) return
+                when (state) {
+                    androidx.media3.common.Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
+                    androidx.media3.common.Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
+                    androidx.media3.common.Player.STATE_ENDED -> listener.onVideoEnd()
+                }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (binding.root.isAttachedToWindow) {
+                    binding.videoLoader.visibility = View.GONE
+                    Log.e("StoryPlayback", "Shared player error: ${error.message}")
+                }
+            }
+        }
+        currentPlayerListener?.let { player.removeListener(it) }
+        currentPlayerListener = listener
+        player.addListener(listener)
+        player.playWhenReady = true
         binding.videoLoader.visibility = View.VISIBLE
     }
 
