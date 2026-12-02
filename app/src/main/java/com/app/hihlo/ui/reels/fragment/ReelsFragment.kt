@@ -169,7 +169,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     }
     private fun Reel.mediaUrl(): String =
         if (assetType == "I") assetUrl
-        else (playback_url?.takeIf { it.isNotBlank() } ?: assetUrl)
+        else playback_url?.trim().orEmpty()
 
     private fun startProgressUpdates() {
         progressHandler.removeCallbacks(progressUpdateRunnable)
