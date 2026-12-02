@@ -170,6 +170,7 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
 
         binding.storyViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
+                adapter.pauseActivePlayer()
                 adapter.stopSeekBar()
                 currentPage = position
                 if (storyList[position].asset_type == "V"){
@@ -217,9 +218,8 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
     private fun bindVisibleStory(position: Int) {
         val recyclerView = binding.storyViewPager.getChildAt(0) as? RecyclerView
         val holder = recyclerView?.findViewHolderForAdapterPosition(position) as? NewStoryPagerAdapter.StoryViewHolder
-        if (storyList[position].asset_type != "V") holder?.bind(storyList[position], position)
-
         adapter.setCurrentVisibleHolder(holder)
+        holder?.bind(storyList[position], position, playVideo = true)
         adapter.preloadNextStory(position)
     }
 
