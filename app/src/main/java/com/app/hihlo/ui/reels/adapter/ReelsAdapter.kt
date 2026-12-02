@@ -495,54 +495,14 @@ class ReelAdapter(
                     })
                     .into(reelImageView)
             } else {
-                // Video reel: ALWAYS load video thumbnail / preview frame into reelImageView with zoom/centerCrop
-                reelImageView.isVisible = true
-                reelImageView.alpha = 1f
-
-                // Do not decode a frame from playback_url while RecyclerView binds.
-                // That forces a network read/decode during scrolling. Prefer a server
-                // thumbnail or a previously generated local cover; keep a placeholder
-                // if neither exists.
-                val loadVideoFrameThumbnail = {
-                    reelImageView.setImageResource(R.drawable.placeholder_image)
-                }
-
-                val serverThumb = reel.thumbnail?.trim()
-                val thumbUrl = if (!serverThumb.isNullOrEmpty()) {
-                    serverThumb
-                } else {
-                    com.app.hihlo.utils.CoverPhotoCache.getCover(itemView.context, reel.playback_url)
-                }
-                if (!thumbUrl.isNullOrEmpty()) {
-                    Glide.with(itemView.context)
-                        .asBitmap()
-                        .load(thumbUrl)
-                        .diskCacheStrategy(DiskCacheStrategy.ALL)
-                        .listener(object : com.bumptech.glide.request.RequestListener<Bitmap> {
-                            override fun onLoadFailed(
-                                e: com.bumptech.glide.load.engine.GlideException?,
-                                model: Any?,
-                                target: com.bumptech.glide.request.target.Target<Bitmap>,
-                                isFirstResource: Boolean
-                            ): Boolean {
-                                itemView.post { loadVideoFrameThumbnail() }
-                                return true
-                            }
-                            override fun onResourceReady(
-                                resource: Bitmap,
-                                model: Any,
-                                target: com.bumptech.glide.request.target.Target<Bitmap>?,
-                                dataSource: com.bumptech.glide.load.DataSource,
-                                isFirstResource: Boolean
-                            ): Boolean {
-                                applyFixedWidth(reelImageView)
-                                return false
-                            }
-                        })
-                        .into(reelImageView)
-                } else {
-                    loadVideoFrameThumbnail()
-                }
+                // Video Reels render directly in PlayerView from the shared prefetched player.
+                // No thumbnail or preview frame is requested or displayed.
+                reelImageView.animate().cancel()
+                reelImageView.setImageDrawable(null)
+                reelImageView.alpha = 0f
+                reelImageView.isVisible = false
+                playerView.setKeepContentOnPlayerReset(true)
+            }
 
                 if (isCurrent) {
                     playerView.isVisible = true
