@@ -1067,6 +1067,9 @@ object FeedPlayer {
         slot.player.repeatMode = Player.REPEAT_MODE_ONE
         if (slot.url != url) load(slot, url, startPositionMs)
         active = slot
+        // Ownership is assigned by the surface that receives this player.
+        // Reels/Stories must not leave a stale Home ViewHolder as the owner.
+        owner = null
         if (pagePrefetchQueue.isNotEmpty() && pagePrefetchListener == null) {
             prefetchNextPageVideo(context.applicationContext, pagePrefetchGeneration)
         }
