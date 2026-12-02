@@ -207,6 +207,11 @@ class ReelAdapter(
 
         @OptIn(UnstableApi::class)
         fun bind(reel: Reel, isCurrent: Boolean, adapter_position: Int) {
+            reelImageView.animate().cancel()
+            reelImageView.setImageDrawable(null)
+            reelImageView.alpha = 0f
+            reelImageView.isVisible = false
+            playerView.setKeepContentOnPlayerReset(true)
             //RTVariable.REELS_POSITION = adapterPosition
             if (from=="profile"){
 //                addReelButton.alpha = 0.5f
