@@ -544,6 +544,7 @@ class PostsAdapter(
             // Video rows intentionally do not display a poster or thumbnail.
             // Keep the last rendered PlayerView frame during player hand-off.
             binding.postVideo.setKeepContentOnPlayerReset(true)
+            binding.postVideo.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
             binding.postVideo.alpha = 1f
             binding.postImage.animate().cancel()
             binding.postImage.setImageDrawable(null)
