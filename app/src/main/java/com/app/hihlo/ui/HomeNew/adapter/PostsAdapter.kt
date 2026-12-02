@@ -1105,11 +1105,13 @@ object FeedPlayer {
             .take(6) // Prefetch a bounded window of upcoming clips, never complete files.
             .toList()
 
-        urls.forEach { url ->
+        // New visible-page requests take priority over older queued pages.
+        urls.asReversed().forEach { url ->
             val alreadyLoaded = slots?.any { it.url == url } == true
             val alreadyQueued = pagePrefetchQueue.contains(url)
-            if (!alreadyLoaded && !alreadyQueued && pagePrefetchQueue.size < 12) {
-                pagePrefetchQueue.addLast(url)
+            if (!alreadyLoaded && !alreadyQueued) {
+                while (pagePrefetchQueue.size >= 12) pagePrefetchQueue.removeLast()
+                pagePrefetchQueue.addFirst(url)
             }
         }
         if (pagePrefetchQueue.isEmpty() || pagePrefetchListener != null) return
