@@ -65,7 +65,6 @@ internal fun feedVideoUrlOf(post: Post): String? {
         ?: mediaPlaybackUrls.firstOrNull(::isHls)
         ?: valid(post.playback_url)
         ?: mediaPlaybackUrls.firstOrNull()
-        ?: valid(post.asset_url)
 }
 
 class PostsAdapter(
@@ -651,13 +650,9 @@ class PostsAdapter(
                 val p = postsList[i]
                 if (p.asset_type?.uppercase() != "V") continue
                 val url = videoUrlOf(p) ?: continue
-                if (!buffered) {
-                    FeedPlayer.prebuffer(ctx, url)   // next video: a real player buffers it (HLS + MP4)
-                    buffered = true
-                } else {
-                    FeedPlayer.preload(ctx, url)     // later ones: first bytes into disk cache (MP4 only)
-                }
+                if (!buffered) buffered = true
             }
+            FeedPlayer.prebufferPage(ctx, postsList.drop(start + 1).take(4), pageSize = 4)
         }
 
         private var loaderShown = false
@@ -672,10 +667,8 @@ class PostsAdapter(
 
         private fun displayLoader() {
             loaderPending = false
-            if (!isContextAlive()) return
-            loaderShown = true
-            binding.videoLoader.visibility = View.VISIBLE
-            Glide.with(binding.root).asGif().load(R.drawable.spinner_gif).into(binding.videoLoader)
+            loaderShown = false
+            binding.videoLoader.visibility = View.GONE
         }
 
         private fun hideBufferingUI() {
@@ -1121,7 +1114,7 @@ object FeedPlayer {
                 url ?: feedVideoUrlOf(post)
             }
             .distinct()
-            .take(1) // Warm only one upcoming video, never the whole feed page.
+            .take(6) // Prefetch a bounded window of upcoming clips, never complete files.
             .toList()
 
         urls.forEach { url ->
@@ -1165,7 +1158,9 @@ object FeedPlayer {
                             pagePrefetchSlot = null
                         }
                     }
-                    // Stop after this one bounded prebuffer. Further videos are fetched on demand.
+                    // Continue sequentially through the current API page. Each prepare
+                    // caches only Media3's initial HLS segments / progressive byte ranges. 
+                    prefetchNextPageVideo(context, generation)
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
