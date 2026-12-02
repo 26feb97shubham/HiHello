@@ -250,8 +250,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             .setBufferDurationsMs(
                 2_000,
                 8_000,
-                250,
-                1_000
+                2_000,
+                2_000
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
