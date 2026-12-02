@@ -1336,6 +1336,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             bindSharedReelPlayer(sharedPlayer)
             adapter.currentViewHolder?.let {
                 it.playerView.setKeepContentOnPlayerReset(true)
+                it.playerView.alpha = 1f
                 it.showThumbnail()
                 it.attachPlayer()
             }
