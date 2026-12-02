@@ -359,9 +359,10 @@ class PostsAdapter(
 
     fun releaseSharedPlayer() {
         val owner = FeedPlayer.owner
-        if (owner == null || owner === currentViewHolder) {
-            owner?.detachPlayer(false)
-            FeedPlayer.release()
+        if (owner != null && owner === currentViewHolder) {
+            // Detach only this Home row. The player pool/cache is application-owned
+            // and may already have been handed to Reels or Stories.
+            owner.detachPlayer(false)
         }
     }
 
