@@ -91,6 +91,7 @@ class PostsAdapter(
         val width = (ctx.resources.displayMetrics.widthPixels * 0.75f).toInt().coerceAtLeast(320)
         val height = (width * 1.25f).toInt()
         posts.asSequence()
+            .filter { it.asset_type?.uppercase() != "V" }
             .take(6)
             .mapNotNull { post ->
                 post.media?.sortedBy { it.sort_order ?: 0 }?.firstOrNull()?.thumbnail_url
