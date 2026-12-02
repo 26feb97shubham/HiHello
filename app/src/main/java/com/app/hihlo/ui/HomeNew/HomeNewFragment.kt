@@ -642,6 +642,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                                 }
                                 // clicked view ki position lo
                                 val targetUserId = post.user_id.toString()
+                                statusListGlobal.firstOrNull {
+                                    it.user_id.toString() == targetUserId
+                                }?.let { prebufferStoryPage(listOf(it)) }
                                 val location = IntArray(2)
                                 view.getLocationOnScreen(location)
                                 val centerX = location[0] + view.width / 2
@@ -2031,6 +2034,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
     fun getSelectedTheStory(option: Int, value: StoryUser, position: Int, itemView: View) {
         if (option == 2) {
+            // Prioritize the tapped user's Stories ahead of other queued feed chunks.
+            prebufferStoryPage(listOf(value))
             val imageView: View = if (position == 0) {
                 itemView.findViewById<View>(R.id.myStoryImageView)
             } else {
