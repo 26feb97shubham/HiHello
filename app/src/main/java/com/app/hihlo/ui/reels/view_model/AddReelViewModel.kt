@@ -30,7 +30,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 private object MediaUploadProcessScope {
     // Process-scoped: continues when the media Activity/fragment is closed.
@@ -38,6 +40,7 @@ private object MediaUploadProcessScope {
 }
 
 class AddReelViewModel : ViewModel() {
+    private val uploadGeneration = AtomicLong(0L)
     fun getHomeUploadProgress(): LiveData<Int?> = HomeUploadProgressStore.liveData()
     fun updateHomeUploadProgress(progress: Int?) {
         HomeUploadProgressStore.update(progress)
@@ -164,6 +167,7 @@ class AddReelViewModel : ViewModel() {
         // upload Activity starts. This state is shared with Home across Activities.
         if (HomeUploadProgressStore.current() == null) updateHomeUploadProgress(0)
 
+        val generation = uploadGeneration.incrementAndGet()
         MediaUploadProcessScope.scope.launch {
             try {
                 val safeProgressStart = maxOf(
@@ -228,6 +232,15 @@ class AddReelViewModel : ViewModel() {
                             updateHomeUploadProgress(null)
                             addPostLiveData.postValue(Resources.error(response.message, response))
                         }
+                    }
+                }
+                // The editor is no longer observing progress after returning Home.
+                // Keep the completed state visible briefly, then clear it so the
+                // Story header does not remain stuck at "100% / Uploading...".
+                if (HomeUploadProgressStore.current() == 100 && uploadGeneration.get() == generation) {
+                    delay(900)
+                    if (uploadGeneration.get() == generation && HomeUploadProgressStore.current() == 100) {
+                        updateHomeUploadProgress(null)
                     }
                 }
             } catch (error: Exception) {
