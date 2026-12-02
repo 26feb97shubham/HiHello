@@ -43,7 +43,7 @@ import com.app.hihlo.utils.LikeButtonSparkleHelper
 
 /**
  * Shared media URL resolver for feed playback and page prefetch.
- * Prefer HLS manifests so Media3 can request segments on demand.
+ * Use only server playback_url values; Media3 requests and caches HLS segments or MP4 byte ranges.
  */
 internal fun feedVideoUrlOf(post: Post): String? {
     fun valid(value: String?): String? = value
@@ -77,8 +77,8 @@ class PostsAdapter(
 
     private fun prebufferFirstVideo(posts: List<Post>) {
         val ctx = appContext ?: return
-        // Warm the first playable HLS chunk for videos in this API page, not the
-        // complete media files. FeedPlayer caps this to the requested page size.
+        // Warm the first playable chunks for a bounded set of videos in this API page.
+        // Full media files are never explicitly downloaded by this prefetch path.
         FeedPlayer.prebufferPage(ctx, posts, pageSize = 10)
     }
 
