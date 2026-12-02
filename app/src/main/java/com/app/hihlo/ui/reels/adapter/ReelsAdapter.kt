@@ -520,7 +520,6 @@ class ReelAdapter(
                     userDetailsLayout.isVisible = true
                     sideOptionsRecycler.isVisible = true
                 }
-            }
             sideOptionAdapter = SideOptionsAdapter(reelSideOptionsList, reel.id, adapterPosition, reels[position].isLiked, from, reels[position].creatorId, currentUserId, reels[position].likesCount, reels[position].commentsCount) {
                 if (it == 0 && reels[position].isLiked != 1) {
                     likeAnimationView.playAt()
