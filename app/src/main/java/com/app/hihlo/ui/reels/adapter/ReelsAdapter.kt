@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 class ReelAdapter(
     private val currentUserId: String,
     private val reels: MutableList<Reel>,
-    private val exoPlayer: ExoPlayer,
+    private var exoPlayer: ExoPlayer,
     private val followSelected: (Int, Int, Int) -> Unit,
     private val addReelSelected: (String) -> Unit,
     private val openSideOptions: (Int, Int, View) -> Unit,
@@ -73,6 +73,16 @@ class ReelAdapter(
 
     var currentPlayingPosition: Int = -1
     var currentViewHolder: ReelViewHolder? = null
+
+    fun setPlayer(player: ExoPlayer) {
+        if (exoPlayer === player) return
+        currentViewHolder?.let { holder ->
+            holder.playerView.setKeepContentOnPlayerReset(true)
+            holder.playerView.player = null
+        }
+        exoPlayer = player
+        notifyItemRangeChanged(0, reels.size)
+    }
     var adapterPosition: Int = 0
     private val storiesList: MutableList<Story> = mutableListOf()
     private var systemStatusBarHeight = 0
@@ -92,6 +102,7 @@ class ReelAdapter(
         val loader = binding.videoLoader
 
         init {
+            playerView.setKeepContentOnPlayerReset(true)
             applyCornerRadiusToViewHolder(this)
         }
 
@@ -530,14 +541,10 @@ class ReelAdapter(
 
                 if (isCurrent) {
                     playerView.isVisible = true
-                    if (exoPlayer.isPlaying || exoPlayer.playbackState == Player.STATE_READY) {
-                        playerView.alpha = 1f
-                        hideThumbnail()
-                        hideLoader()
-                    } else if (playerView.alpha != 1f) {
-                        playerView.alpha = 0f
-                        showLoader()
-                    }
+                    playerView.alpha = 1f
+                    playerView.setKeepContentOnPlayerReset(true)
+                    showThumbnail()
+                    hideLoader()
                     playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     if (playerView.player != exoPlayer) {
                         attachPlayer()
@@ -697,10 +704,12 @@ class ReelAdapter(
         }
 
         fun showThumbnail() {
+            // No poster/thumbnail between clips; PlayerView retains the last decoded frame.
             reelImageView.animate().cancel()
-            applyFixedWidth(reelImageView)
-            reelImageView.alpha = 1f
-            reelImageView.isVisible = true
+            reelImageView.setImageDrawable(null)
+            reelImageView.alpha = 0f
+            reelImageView.isVisible = false
+            playerView.setKeepContentOnPlayerReset(true)
         }
 
         fun hideThumbnail() {
