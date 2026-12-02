@@ -78,7 +78,7 @@ class ReelAdapter(
         if (exoPlayer === player) return
         currentViewHolder?.let { holder ->
             holder.playerView.setKeepContentOnPlayerReset(true)
-            holder.playerView.player = null
+            holder.detachPlayer()
         }
         exoPlayer = player
         notifyItemRangeChanged(0, reels.size)
