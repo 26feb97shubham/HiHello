@@ -467,8 +467,10 @@ class SecondStoryFragment : Fragment() {
             }
             storyPlayerListener = null
             if (::exoPlayer.isInitialized) {
-                exoPlayer.playWhenReady = false
-                exoPlayer.pause()
+                if (FeedPlayer.peek() === exoPlayer) {
+                    exoPlayer.playWhenReady = false
+                    exoPlayer.pause()
+                }
                 if (::binding.isInitialized) binding.playerView.player = null
             }
             // The shared pool is application-owned; a fragment must not release it.
@@ -486,7 +488,7 @@ class SecondStoryFragment : Fragment() {
         if (story.asset_type == "I") {
             pauseSeekBar()
         } else {
-            if (::exoPlayer.isInitialized) {
+            if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
                 exoPlayer.playWhenReady = false
             }
         }
@@ -500,7 +502,7 @@ class SecondStoryFragment : Fragment() {
         if (story.asset_type == "I") {
             resumeSeekBar()
         } else {
-            if (::exoPlayer.isInitialized) {
+            if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
                 exoPlayer.playWhenReady = true
             }
         }
@@ -767,7 +769,7 @@ class SecondStoryFragment : Fragment() {
     }
 
     override fun onPause() {
-        if (::exoPlayer.isInitialized) {
+        if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
             exoPlayer.pause()
         }
         super.onPause()
