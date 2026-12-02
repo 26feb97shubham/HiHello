@@ -472,8 +472,9 @@ class PlayStatusActivity : AppCompatActivity() {
             for (userIndex in currentUserIndex until userStoryList.size) {
                 val storyUser = userStoryList[userIndex]
                 val firstStoryIndex = if (userIndex == currentUserIndex) currentStoryIndex else 0
-                storyUser.stories.drop(firstStoryIndex)
-                    .filter { it.asset_type.equals("V", ignoreCase = true) }
+                storyUser.stories.drop(
+                    if (userIndex == currentUserIndex) firstStoryIndex + 1 else firstStoryIndex
+                ).filter { it.asset_type.equals("V", ignoreCase = true) }
                     .forEach { item ->
                         add(
                             com.app.hihlo.model.home.response.Post(
@@ -565,7 +566,7 @@ class PlayStatusActivity : AppCompatActivity() {
                 .build()
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 // Start playback with a small buffer; Media3 fetches subsequent data as needed.
-                .setBufferDurationsMs(1_000, 6_000, 250, 750)
+                .setBufferDurationsMs(2_000, 8_000, 250, 1_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
             player = ExoPlayer.Builder(this)
