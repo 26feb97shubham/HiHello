@@ -466,8 +466,8 @@ class PlayStatusActivity : AppCompatActivity() {
         setupProgressBars()
         val story = getCurrentStory()
 
-        // Queue this story and the next stories across the remaining users before
-        // opening the viewer. The shared cache is reused by the story ExoPlayer.
+        // Queue upcoming Stories across the remaining users while this Story plays.
+        // The shared disk cache is reused by the Story ExoPlayer.
         val upcomingStoryVideos = buildList {
             for (userIndex in currentUserIndex until userStoryList.size) {
                 val storyUser = userStoryList[userIndex]
@@ -565,7 +565,7 @@ class PlayStatusActivity : AppCompatActivity() {
                 .setInitialBitrateEstimate(1_500_000L)
                 .build()
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                // Start playback with a small buffer; Media3 fetches subsequent data as needed.
+                // Use the same initial buffer target as the prefetch player for cache reuse.
                 .setBufferDurationsMs(2_000, 8_000, 250, 1_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
