@@ -565,6 +565,7 @@ class PlayStatusActivity : AppCompatActivity() {
             // Reuse the same ExoPlayer slot that the pagination prefetch queue warmed.
             // This avoids starting a second independent network read for the same Story.
             player = com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, playbackUrl, 0L)
+            player?.repeatMode = Player.REPEAT_MODE_OFF
             if (binding.playerView.player !== player) binding.playerView.player = player
             binding.playerView.setKeepContentOnPlayerReset(true)
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
