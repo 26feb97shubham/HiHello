@@ -166,7 +166,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 viewModel.stories
             )
             if (RTVariable.statusListGlobal.isNotEmpty()) {
-                storiesHeaderAdapter.updateStories(RTVariable.statusListGlobal)
+                statusListGlobal = RTVariable.statusListGlobal
+                prebufferStoryPage(statusListGlobal)
+                storiesHeaderAdapter.updateStories(statusListGlobal)
             }
             val scrollPos = UserDataManager.getHomeScrollPosition(requireContext())
             val scrollOffsetY = UserDataManager.getHomeScrollYPosition(requireContext())
