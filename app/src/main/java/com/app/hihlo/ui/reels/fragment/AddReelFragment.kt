@@ -983,6 +983,7 @@ class AddReelFragment : Fragment() {
                     check(preparedFiles.size == mediaList.size && preparedFiles.all { it.exists() && it.length() > 0L }) {
                         "Images are still being prepared. Please try again."
                     }
+                    viewModel.updateHomeUploadProgress(0)
                     viewModel.enqueueBackgroundUpload(
                         context = appContext,
                         token = token,
@@ -1037,7 +1038,7 @@ class AddReelFragment : Fragment() {
                             kotlin.math.abs(playerView.rotation) > 0.5f ||
                             kotlin.math.abs(playerView.translationX) > 1f ||
                             kotlin.math.abs(playerView.translationY) > 1f
-                    val hasOverlays = overlayContainer.childCount > 0 ||
+                    val hasOverlays = binding.overlayContainer.childCount > 0 ||
                         activeColorFilter != null || hasTransformations
 
                     if (uploadType == "post" || hasOverlays) {
