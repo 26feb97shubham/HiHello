@@ -1132,7 +1132,10 @@ object FeedPlayer {
         val nextUrl: String
         val slot: Slot
         synchronized(this) {
-            if (generation != pagePrefetchGeneration || pagePrefetchQueue.isEmpty()) return
+            if (generation != pagePrefetchGeneration ||
+                pagePrefetchQueue.isEmpty() ||
+                pagePrefetchListener != null
+            ) return
             val list = ensureSlots(context)
             slot = list.firstOrNull { it !== active } ?: return
             nextUrl = pagePrefetchQueue.removeFirst()
