@@ -231,11 +231,10 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
         handler.removeCallbacks(slideRunnable)
         if (::adapter.isInitialized) adapter.releasePreloader()
-
         // Shared FeedPlayer is application-owned; only detach this fragment's adapter.
+        super.onDestroyView()
     }
 
     override fun onPause() {
