@@ -466,18 +466,28 @@ class PlayStatusActivity : AppCompatActivity() {
         setupProgressBars()
         val story = getCurrentStory()
 
-        // Prefetch only the initial HLS segment for videos in this user's story
-        // page. Remaining segments are requested on demand during playback.
+        // Queue this story and the next stories across the remaining users before
+        // opening the viewer. The shared cache is reused by the story ExoPlayer.
+        val upcomingStoryVideos = buildList {
+            for (userIndex in currentUserIndex until userStoryList.size) {
+                val storyUser = userStoryList[userIndex]
+                val firstStoryIndex = if (userIndex == currentUserIndex) currentStoryIndex else 0
+                storyUser.stories.drop(firstStoryIndex)
+                    .filter { it.asset_type.equals("V", ignoreCase = true) }
+                    .forEach { item ->
+                        add(
+                            com.app.hihlo.model.home.response.Post(
+                                asset_type = item.asset_type,
+                                playback_url = item.playback_url
+                            )
+                        )
+                    }
+            }
+        }
         FeedPlayer.prebufferPage(
             this,
-            user.stories.drop(currentStoryIndex + 1).take(1).map { item ->
-                com.app.hihlo.model.home.response.Post(
-                    asset_type = item.asset_type,
-                    playback_url = item.playback_url,
-                    asset_url = item.asset_url
-                )
-            },
-            pageSize = 1
+            upcomingStoryVideos,
+            pageSize = upcomingStoryVideos.size
         )
 
         viewModel.hitSeenStoryDataApi(
@@ -536,10 +546,8 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
-            // playback_url is the streaming source for both HLS (.m3u8) and MP4.
-            // asset_url is used only as a backward-compatible fallback when playback_url is absent.
+            // Video playback must always use the server-generated playback_url.
             val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() }
-                ?: story.asset_url?.takeIf { it.isNotBlank() }
                 ?: run {
                     playNext()
                     return
