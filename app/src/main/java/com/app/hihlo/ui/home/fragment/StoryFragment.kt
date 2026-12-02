@@ -435,7 +435,7 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
 
     override fun onPause() {
         super.onPause()
-        if (::exoPlayer.isInitialized) {
+        if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
             exoPlayer.playWhenReady = false
         }
     }
@@ -447,8 +447,10 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
         }
         storyPlayerListener = null
         if (::exoPlayer.isInitialized) {
-            exoPlayer.playWhenReady = false
-            exoPlayer.pause()
+            if (FeedPlayer.peek() === exoPlayer) {
+                exoPlayer.playWhenReady = false
+                exoPlayer.pause()
+            }
             binding.playerView.player = null
         }
         // FeedPlayer is application-scoped and must survive fragment teardown.
