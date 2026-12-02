@@ -98,6 +98,11 @@ class PlayStatusActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPlayStatusBinding
 
     private var player: ExoPlayer? = null
+    private val storyPlaybackListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED) playNext()
+        }
+    }
     private lateinit var userStoryList: ArrayList<StoryUser>
 
     private var currentUserIndex = 0
@@ -579,8 +584,8 @@ class PlayStatusActivity : AppCompatActivity() {
                     .setMaxVideoBitrate(2_500_000)
                     .build()
             }
-            binding.playerView.player = player
-            binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            if (binding.playerView.player !== player) binding.playerView.player = player
+            binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
             // Shared source: HLS segments or progressive MP4 byte-range reads,
             // cached through the application-wide VideoCacheManager.
@@ -589,6 +594,8 @@ class PlayStatusActivity : AppCompatActivity() {
                 url = playbackUrl,
                 dataSourceFactory = cacheFactory
             )
+            player?.removeListener(storyPlaybackListener)
+            player?.addListener(storyPlaybackListener)
             player?.setMediaSource(mediaSource)
             player?.prepare()
 
@@ -609,11 +616,6 @@ class PlayStatusActivity : AppCompatActivity() {
 
             player?.play()
             startVideoProgress()
-            player?.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) playNext()
-                }
-            })
         }
     }
 
@@ -1094,7 +1096,6 @@ class PlayStatusActivity : AppCompatActivity() {
             current.stop()
             current.clearMediaItems()
         }
-        binding.playerView.player = null
     }
 
     private fun releasePlayer() {
