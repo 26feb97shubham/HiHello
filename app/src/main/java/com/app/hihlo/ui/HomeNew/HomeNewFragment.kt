@@ -917,7 +917,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                     playback_url = story.playback_url
                 )
             }
-            .take(6)
+            .take(10)
             .toList()
         if (clips.isNotEmpty()) {
             FeedPlayer.prebufferPage(
