@@ -477,9 +477,8 @@ class PlayStatusActivity : AppCompatActivity() {
             for (userIndex in currentUserIndex until userStoryList.size) {
                 val storyUser = userStoryList[userIndex]
                 val firstStoryIndex = if (userIndex == currentUserIndex) currentStoryIndex else 0
-                storyUser.stories.drop(
-                    if (userIndex == currentUserIndex) firstStoryIndex + 1 else firstStoryIndex
-                ).filter { it.asset_type.equals("V", ignoreCase = true) }
+                storyUser.stories.drop(firstStoryIndex)
+                    .filter { it.asset_type.equals("V", ignoreCase = true) }
                     .forEach { item ->
                         add(
                             com.app.hihlo.model.home.response.Post(
