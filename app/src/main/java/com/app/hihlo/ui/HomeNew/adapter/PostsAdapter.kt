@@ -1095,7 +1095,7 @@ object FeedPlayer {
                 feedVideoUrlOf(post)
             }
             .distinct()
-            .take(6) // Prefetch a bounded window of upcoming clips, never complete files.
+            .take(10) // Prefetch the first chunk window for the whole API page.
             .toList()
 
         // New visible-page requests take priority over older queued pages.
@@ -1104,7 +1104,7 @@ object FeedPlayer {
             if (!alreadyLoaded) {
                 // Move a still-pending URL to the front when its surface becomes active.
                 pagePrefetchQueue.remove(url)
-                while (pagePrefetchQueue.size >= 12) pagePrefetchQueue.removeLast()
+                while (pagePrefetchQueue.size >= 20) pagePrefetchQueue.removeLast()
                 pagePrefetchQueue.addFirst(url)
             }
         }
