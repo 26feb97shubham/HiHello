@@ -254,6 +254,13 @@ class NewStoryPagerAdapter(
 
     override fun getItemCount(): Int = stories.size
 
+    override fun onViewDetachedFromWindow(holder: StoryViewHolder) {
+        if (holder === currentVisibleHolder) {
+            holder.binding.playerView.player = null
+        }
+        super.onViewDetachedFromWindow(holder)
+    }
+
     override fun onBindViewHolder(holder: StoryViewHolder, position: Int) {
         val story = stories[position]
         val binding = holder.binding
