@@ -562,18 +562,6 @@ class PlayStatusActivity : AppCompatActivity() {
                 !playbackRawUrl.startsWith("https://")) {
                 "https://$playbackRawUrl"
             } else playbackRawUrl
-            val playbackPath = playbackUrl.substringBefore('?').substringBefore('#')
-            val isHls = playbackPath.endsWith(".m3u8", ignoreCase = true)
-            val isMp4 = playbackPath.endsWith(".mp4", ignoreCase = true)
-
-            val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
-                .setInitialBitrateEstimate(1_500_000L)
-                .build()
-            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                // Use the same initial buffer target as the prefetch player for cache reuse.
-                .setBufferDurationsMs(2_000, 8_000, 2_000, 2_000)
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build()
             // Reuse the same ExoPlayer slot that the pagination prefetch queue warmed.
             // This avoids starting a second independent network read for the same Story.
             player = com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, playbackUrl, 0L)
@@ -581,13 +569,6 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.playerView.setKeepContentOnPlayerReset(true)
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
-            // Shared source: HLS segments or progressive MP4 byte-range reads,
-            // cached through the application-wide VideoCacheManager.
-            val cacheFactory = com.app.hihlo.utils.VideoCacheManager.buildCacheDataSource(this)
-            val mediaSource = com.app.hihlo.utils.VideoStreamingSourceFactory.create(
-                url = playbackUrl,
-                dataSourceFactory = cacheFactory
-            )
             player?.removeListener(storyPlaybackListener)
             player?.addListener(storyPlaybackListener)
             // acquire() has already prepared the prefetched source or started it
