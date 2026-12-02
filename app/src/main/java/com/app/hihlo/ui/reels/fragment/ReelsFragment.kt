@@ -651,15 +651,17 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     }
 
     private fun bindSharedReelPlayer(sharedPlayer: ExoPlayer) {
-        if (::exoPlayer.isInitialized) {
-            sharedReelListener?.let { exoPlayer.removeListener(it) }
-        }
-        if (!usingSharedFeedPlayer && ::exoPlayer.isInitialized && exoPlayer !== sharedPlayer) {
-            exoPlayer.release()
-        }
+        val previousPlayer = if (::exoPlayer.isInitialized) exoPlayer else null
+        val previousWasShared = usingSharedFeedPlayer
+        sharedReelListener?.let { listener -> previousPlayer?.removeListener(listener) }
+
+        // Detach the previous PlayerView/listener before releasing the local player.
+        if (::adapter.isInitialized) adapter.setPlayer(sharedPlayer)
         exoPlayer = sharedPlayer
         usingSharedFeedPlayer = true
-        if (::adapter.isInitialized) adapter.setPlayer(sharedPlayer)
+        if (!previousWasShared && previousPlayer != null && previousPlayer !== sharedPlayer) {
+            previousPlayer.release()
+        }
 
         val listener = object : Player.Listener {
             private fun activeHolder(): ReelAdapter.ReelViewHolder? {
