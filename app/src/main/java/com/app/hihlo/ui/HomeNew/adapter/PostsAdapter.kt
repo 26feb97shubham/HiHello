@@ -91,7 +91,10 @@ class PostsAdapter(
         val width = (ctx.resources.displayMetrics.widthPixels * 0.75f).toInt().coerceAtLeast(320)
         val height = (width * 1.25f).toInt()
         posts.asSequence()
-            .filter { it.asset_type?.uppercase() != "V" }
+            .filter { post ->
+                post.asset_type?.uppercase() !in setOf("V", "H") &&
+                    post.media?.none { !it.playback_url.isNullOrBlank() } != false
+            }
             .take(6)
             .mapNotNull { post ->
                 post.media?.sortedBy { it.sort_order ?: 0 }?.firstOrNull()?.thumbnail_url
@@ -539,7 +542,7 @@ class PostsAdapter(
             updateMuteIcon()
         }
 
-        // FIX #1: never expose an empty PlayerView — keep a dark image there instead
+        // Keep the last decoded video frame during hand-off; never show a poster.
         private fun showThumbnail(post: Post) {
             // Video rows intentionally do not display a poster or thumbnail.
             // Keep the last rendered PlayerView frame during player hand-off.
