@@ -2075,8 +2075,26 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
     fun getSelectedTheStory(option: Int, value: StoryUser, position: Int, itemView: View) {
         if (option == 2) {
-            // Prioritize the tapped user's Stories ahead of other queued feed chunks.
-            prebufferStoryPage(listOf(value))
+            // Resolve the tapped user against the exact list sent to the viewer.
+            // The own-Story row can remain playable even if the API flag is stale.
+            val storyUsers = (statusListGlobal.ifEmpty { RTVariable.statusListGlobal }).toMutableList()
+            var targetIndex = storyUsers.indexOfFirst { it.user_id == value.user_id }
+            if (targetIndex < 0) {
+                if (position == 0) {
+                    storyUsers.add(0, value)
+                    targetIndex = 0
+                } else {
+                    storyUsers.add(value)
+                    targetIndex = storyUsers.lastIndex
+                }
+            }
+            val selectedUser = storyUsers.getOrNull(targetIndex) ?: return
+            if (selectedUser.stories.isEmpty()) {
+                Toast.makeText(requireContext(), "No active stories to view", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            prebufferStoryPage(listOf(selectedUser))
             val imageView: View = if (position == 0) {
                 itemView.findViewById<View>(R.id.myStoryImageView)
             } else {
@@ -2089,8 +2107,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             val centerY = location[1] + imageView.height / 2
 
             val intent = Intent(requireContext(), PlayStatusActivity::class.java).apply {
-                putExtra("play_position", position)
-                putExtra("story_list", Gson().toJson(RTVariable.statusListGlobal))
+                putExtra("play_position", targetIndex)
+                putExtra("story_list", Gson().toJson(storyUsers))
                 putExtra("is_play_single", false)
                 putExtra("user_id", "")
 

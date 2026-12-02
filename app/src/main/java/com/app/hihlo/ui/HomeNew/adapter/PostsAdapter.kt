@@ -520,7 +520,19 @@ class PostsAdapter(
             }
             override fun onRenderedFirstFrame() {
                 binding.postVideo.alpha = 1f
-                binding.postImage.visibility = View.GONE
+                binding.postImage.animate().cancel()
+                if (binding.postImage.isVisible) {
+                    binding.postImage.animate()
+                        .alpha(0f)
+                        .setDuration(120L)
+                        .withEndAction {
+                            binding.postImage.visibility = View.GONE
+                            binding.postImage.alpha = 1f
+                        }
+                        .start()
+                } else {
+                    binding.postImage.visibility = View.GONE
+                }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 hideBufferingUI()
@@ -544,16 +556,33 @@ class PostsAdapter(
             updateMuteIcon()
         }
 
-        // Keep the last decoded video frame during hand-off; never show a poster.
+        // Keep a real cover visible until Media3 has rendered the first video frame.
+        // This avoids the black PlayerView shutter during scroll / player hand-off.
         private fun showThumbnail(post: Post) {
-            // Video rows intentionally do not display a poster or thumbnail.
-            // Keep the last rendered PlayerView frame during player hand-off.
             binding.postVideo.setKeepContentOnPlayerReset(true)
             binding.postVideo.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-            binding.postVideo.alpha = 1f
+            binding.postVideo.alpha = 0f
+
             binding.postImage.animate().cancel()
-            binding.postImage.setImageDrawable(null)
-            binding.postImage.visibility = View.GONE
+            Glide.with(binding.root).clear(binding.postImage)
+            binding.postImage.alpha = 1f
+            binding.postImage.visibility = View.VISIBLE
+
+            val previewUrl = thumbnailUrlOf(post)
+            val width = binding.root.context.resources.displayMetrics.widthPixels
+                .coerceAtMost(1440)
+            val height = binding.postMediaContainer.height.takeIf { it > 0 }
+                ?: (width * 1.25f).toInt()
+
+            Glide.with(binding.root)
+                .load(previewUrl ?: R.drawable.app_logo)
+                .override(width, height.coerceAtLeast(1))
+                .placeholder(R.drawable.app_logo)
+                .error(R.drawable.app_logo)
+                .diskCacheStrategy(DiskCacheStrategy.ALL)
+                .dontAnimate()
+                .centerCrop()
+                .into(binding.postImage)
         }
 
         fun playVideo() {
