@@ -277,22 +277,29 @@ class NewStoryPagerAdapter(
     }
 
     fun pauseActivePlayer() {
-        sharedPlayer?.playWhenReady = false
-        sharedPlayer?.pause()
+        if (sharedPlayer != null && FeedPlayer.peek() === sharedPlayer) {
+            sharedPlayer?.playWhenReady = false
+            sharedPlayer?.pause()
+        }
     }
 
     fun resumeActivePlayer() {
         val position = currentVisibleHolder?.bindingAdapterPosition ?: RecyclerView.NO_POSITION
         if (position != RecyclerView.NO_POSITION && stories.getOrNull(position)?.asset_type != "I") {
-            sharedPlayer?.playWhenReady = true
+            if (sharedPlayer != null && FeedPlayer.peek() === sharedPlayer) {
+                sharedPlayer?.playWhenReady = true
+            }
         }
     }
 
     fun releasePreloader() {
         currentPlayerListener?.let { sharedPlayer?.removeListener(it) }
         currentPlayerListener = null
-        sharedPlayer?.playWhenReady = false
-        sharedPlayer?.pause()
+        if (sharedPlayer != null && FeedPlayer.peek() === sharedPlayer) {
+            sharedPlayer?.playWhenReady = false
+            sharedPlayer?.pause()
+        }
+        currentVisibleHolder?.binding?.playerView?.player = null
     }
 
     fun stopSeekBar() {
