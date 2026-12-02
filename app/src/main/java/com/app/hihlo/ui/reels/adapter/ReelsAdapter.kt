@@ -162,7 +162,7 @@ class ReelAdapter(
                     Player.STATE_READY -> {
                         playerView.alpha = 1f
                         hideLoader()
-                        hideThumbnail()
+                        // Keep the poster visible until onRenderedFirstFrame.
                     }
                     Player.STATE_ENDED -> {
                         exoPlayer.seekTo(0)
@@ -188,7 +188,7 @@ class ReelAdapter(
                     muteUnmuteIcon.isVisible = false
                     playerView.alpha = 1f
                     hideLoader()
-                    hideThumbnail()
+                    // Thumbnail is cleared only by onRenderedFirstFrame.
                 }
             }
         }
