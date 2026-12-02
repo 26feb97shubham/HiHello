@@ -80,7 +80,7 @@ class NewStoryPagerAdapter(
             }
         })
 
-        fun bind(otherStoryData: Story, position: Int) {
+        fun bind(otherStoryData: Story, position: Int, playVideo: Boolean = true) {
             Log.e("TAG", "bind:fsya $otherStoryData ", )
             originalBottomPadding = binding.bottomLayout.paddingBottom
             binding.apply {
@@ -137,12 +137,10 @@ class NewStoryPagerAdapter(
                     val playbackUrl = otherStoryData.playback_url
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() }
-                    if (playbackUrl != null) {
+                    if (playVideo && playbackUrl != null) {
                         setupPlayer(playbackUrl, binding)
                     } else {
-                        sharedPlayer?.stop()
-                        sharedPlayer?.clearMediaItems()
-                        playerView.isVisible = false
+                        playerView.player = null
                         videoLoader.isVisible = false
                     }
                 }
@@ -284,10 +282,6 @@ class NewStoryPagerAdapter(
             userName.text = story.userDetail?.username
             userLocation.text = story.userDetail?.city + ", " + (story.userDetail?.country ?: "")
 
-            // Release player for image
-            sharedPlayer?.pause()
-            sharedPlayer?.clearMediaItems()
-
             if (story.asset_type == "I") {
                 // Image story
                 storyImage.isVisible = true
@@ -310,12 +304,10 @@ class NewStoryPagerAdapter(
                 val playbackUrl = story.playback_url
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
-                if (playbackUrl != null) {
+                if (playVideo && playbackUrl != null) {
                     setupPlayer(playbackUrl, binding)
                 } else {
-                    sharedPlayer?.stop()
-                    sharedPlayer?.clearMediaItems()
-                    playerView.isVisible = false
+                    playerView.player = null
                     videoLoader.isVisible = false
                 }
             }
