@@ -1083,14 +1083,8 @@ object FeedPlayer {
 
     @Synchronized
     fun prebufferPage(context: Context, posts: List<Post>, pageSize: Int) {
-        pagePrefetchGeneration++
-        pagePrefetchListener?.let { listener ->
-            pagePrefetchSlot?.player?.removeListener(listener)
-        }
-        pagePrefetchListener = null
-        pagePrefetchSlot = null
-        pagePrefetchQueue.clear()
-
+        // Keep one shared queue across Home, Reels and Stories. A newly arrived
+        // pagination page must not cancel chunks already queued by another surface.
         val urls = posts.asSequence()
             .take(pageSize.coerceAtLeast(0))
             .filter { post ->
@@ -1112,8 +1106,13 @@ object FeedPlayer {
             .toList()
 
         urls.forEach { url ->
-            if (slots?.any { it.url == url } != true) pagePrefetchQueue.addLast(url)
+            val alreadyLoaded = slots?.any { it.url == url } == true
+            val alreadyQueued = pagePrefetchQueue.contains(url)
+            if (!alreadyLoaded && !alreadyQueued && pagePrefetchQueue.size < 12) {
+                pagePrefetchQueue.addLast(url)
+            }
         }
+        if (pagePrefetchQueue.isEmpty() || pagePrefetchListener != null) return
         val appContext = context.applicationContext
         val generation = pagePrefetchGeneration
         // Player/cache initialization is prepared off the UI thread; ExoPlayer
