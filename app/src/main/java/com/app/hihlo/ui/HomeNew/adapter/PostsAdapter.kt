@@ -92,7 +92,8 @@ class PostsAdapter(
         val height = (width * 1.25f).toInt()
         posts.asSequence()
             .filter { post ->
-                post.asset_type?.uppercase() !in setOf("V", "H") &&
+                post.asset_type?.uppercase() != "V" &&
+                    post.asset_type?.uppercase() != "H" &&
                     post.media?.none { !it.playback_url.isNullOrBlank() } != false
             }
             .take(6)
