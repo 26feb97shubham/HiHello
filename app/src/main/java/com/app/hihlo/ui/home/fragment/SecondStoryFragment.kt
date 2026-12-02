@@ -37,7 +37,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import com.app.hihlo.R
@@ -46,6 +45,7 @@ import com.app.hihlo.databinding.PopupChatSideOptionsBinding
 import com.app.hihlo.enum.MediaType
 import com.app.hihlo.model.home.response.MyStory
 import com.app.hihlo.model.home.response.Story
+import com.app.hihlo.model.home.response.Post
 import com.app.hihlo.ui.signUpToHome.LoginResponse
 import com.app.hihlo.model.save_recent_chat.request.SaveRecentChatRequest
 import com.app.hihlo.model.story_seen.request.StorySeen
@@ -58,8 +58,7 @@ import com.app.hihlo.utils.BlockReportUserDialog
 import com.app.hihlo.utils.CommonUtils
 import com.app.hihlo.utils.CommonUtils.dpToPx
 import com.app.hihlo.utils.RTVariable
-import com.app.hihlo.utils.VideoCacheManager
-import com.app.hihlo.utils.VideoStreamingSourceFactory
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.utils.network_utils.ProcessDialog
 import com.app.hihlo.utils.network_utils.Status
 import com.bumptech.glide.Glide
@@ -77,9 +76,7 @@ class SecondStoryFragment : Fragment() {
     private val delayMillis = 6000L // 6 seconds
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var exoPlayer: ExoPlayer
-    // Warms only the next story's initial playable data into the shared cache.
-    private var storyPreloader: ExoPlayer? = null
-    private var preloadingStoryUrl: String? = null
+    private var storyPlayerListener: Player.Listener? = null
     private val viewModel: NewStoryViewModel by viewModels()
     private var isKeyboardVisible = false
     private var lastInsets: WindowInsetsCompat? = null
@@ -190,16 +187,8 @@ class SecondStoryFragment : Fragment() {
         }
 
         binding.sideOptions.bringToFront()
-        exoPlayer = ExoPlayer.Builder(requireContext()).build()
-        exoPlayer.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                when (state) {
-                    Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
-                    Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
-                    Player.STATE_ENDED -> onVideoEnd()
-                }
-            }
-        })
+        // All foreground video playback is acquired from the app-wide shared player pool.
+        FeedPlayer.warmUp(requireContext())
 
         binding.playerView.setOnClickListener {
             CommonUtils.hideKeyboard(requireActivity())
@@ -410,60 +399,13 @@ class SecondStoryFragment : Fragment() {
         preloadNextStoryChunks(position + 1)
     }
 
-    @OptIn(UnstableApi::class)
     private fun preloadNextStoryChunks(position: Int) {
-        val nextStory = storyList.getOrNull(position)
-        val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
-            ?.playback_url
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        if (nextUrl == null) {
-            releaseStoryPreloader()
-            return
+        val upcoming = storyList.drop(position).take(2).map { story ->
+            Post(asset_type = story.asset_type, playback_url = story.playback_url)
         }
-
-        val validUrl = if (!nextUrl.startsWith("http://") && !nextUrl.startsWith("https://")) "https://$nextUrl" else nextUrl
-        if (preloadingStoryUrl == validUrl) return
-        releaseStoryPreloader()
-        if (!isAdded) return
-
-        val shortBufferLoadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_000, 3_000, 250, 500)
-            .build()
-        val player = ExoPlayer.Builder(requireContext())
-            .setLoadControl(shortBufferLoadControl)
-            .build()
-        storyPreloader = player
-        preloadingStoryUrl = validUrl
-
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY && storyPreloader === player) {
-                    releaseStoryPreloader()
-                }
-            }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                Log.w("StoryPreload", "Next story warm-up failed: ${error.message}")
-                if (storyPreloader === player) releaseStoryPreloader()
-            }
-        })
-
-        try {
-            val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-            player.setMediaSource(VideoStreamingSourceFactory.create(validUrl, cacheFactory))
-            player.prepare()
-            player.playWhenReady = false
-        } catch (error: Exception) {
-            Log.w("StoryPreload", "Unable to warm next story: ${error.message}")
-            releaseStoryPreloader()
+        if (isAdded) {
+            FeedPlayer.prebufferPage(requireContext().applicationContext, upcoming, pageSize = 2)
         }
-    }
-
-    private fun releaseStoryPreloader() {
-        val player = storyPreloader
-        storyPreloader = null
-        preloadingStoryUrl = null
-        player?.release()
     }
 
     private fun navigateToNextStory(forward: Boolean) {
@@ -519,14 +461,21 @@ class SecondStoryFragment : Fragment() {
     override fun onDestroyView() {
         navigationJob.cancel()
         stopSeekBar()
-        releaseStoryPreloader()
         try {
-            if (::exoPlayer.isInitialized) {
-                exoPlayer.stop()
-                exoPlayer.release()
+            storyPlayerListener?.let { listener ->
+                if (::exoPlayer.isInitialized) exoPlayer.removeListener(listener)
             }
+            storyPlayerListener = null
+            if (::exoPlayer.isInitialized) {
+                if (FeedPlayer.peek() === exoPlayer) {
+                    exoPlayer.playWhenReady = false
+                    exoPlayer.pause()
+                }
+                if (::binding.isInitialized) binding.playerView.player = null
+            }
+            // The shared pool is application-owned; a fragment must not release it.
         } catch (e: Exception) {
-            Log.e("ExoPlayer", "Error releasing player: ${e.message}")
+            Log.e("ExoPlayer", "Error detaching shared story player: ${e.message}")
         }
         super.onDestroyView()
     }
@@ -539,7 +488,7 @@ class SecondStoryFragment : Fragment() {
         if (story.asset_type == "I") {
             pauseSeekBar()
         } else {
-            if (::exoPlayer.isInitialized) {
+            if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
                 exoPlayer.playWhenReady = false
             }
         }
@@ -553,7 +502,7 @@ class SecondStoryFragment : Fragment() {
         if (story.asset_type == "I") {
             resumeSeekBar()
         } else {
-            if (::exoPlayer.isInitialized) {
+            if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
                 exoPlayer.playWhenReady = true
             }
         }
@@ -622,21 +571,35 @@ class SecondStoryFragment : Fragment() {
 
     @OptIn(UnstableApi::class)
     private fun setupPlayer(videoUrl: String) {
-        binding.playerView.player = exoPlayer
-        exoPlayer.stop()
-        exoPlayer.clearMediaItems()
-        exoPlayer.seekTo(0)
-        val validUrl = if (!videoUrl.startsWith("http://") && !videoUrl.startsWith("https://")) "https://$videoUrl" else videoUrl
-        // Keep the prefetched byte ranges/segments; release only the warm-up player.
-        if (preloadingStoryUrl == validUrl) releaseStoryPreloader()
-        val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-        val mediaSource = VideoStreamingSourceFactory.create(
-            url = validUrl,
-            dataSourceFactory = cacheFactory
-        )
-        exoPlayer.setMediaSource(mediaSource)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = !isKeyboardVisible
+        val validUrl = if (videoUrl.startsWith("http://") || videoUrl.startsWith("https://")) videoUrl else "https://$videoUrl"
+        val player = FeedPlayer.acquire(requireContext(), validUrl, 0L)
+        if (::exoPlayer.isInitialized && exoPlayer !== player) {
+            storyPlayerListener?.let { exoPlayer.removeListener(it) }
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+        }
+        exoPlayer = player
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (!isAdded || !::binding.isInitialized) return
+                when (state) {
+                    Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
+                    Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
+                    Player.STATE_ENDED -> onVideoEnd()
+                }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (isAdded && ::binding.isInitialized) {
+                    binding.videoLoader.visibility = View.GONE
+                    Log.e("StoryPlayback", "Shared player error: ${error.message}")
+                }
+            }
+        }
+        storyPlayerListener?.let { player.removeListener(it) }
+        storyPlayerListener = listener
+        player.addListener(listener)
+        binding.playerView.player = player
+        player.playWhenReady = !isKeyboardVisible
         binding.videoLoader.visibility = View.VISIBLE
     }
 
@@ -806,7 +769,7 @@ class SecondStoryFragment : Fragment() {
     }
 
     override fun onPause() {
-        if (::exoPlayer.isInitialized) {
+        if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
             exoPlayer.pause()
         }
         super.onPause()

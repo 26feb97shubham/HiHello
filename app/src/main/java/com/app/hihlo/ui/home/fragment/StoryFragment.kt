@@ -43,8 +43,7 @@ import com.app.hihlo.ui.home.view_model.StoryViewModel
 import com.app.hihlo.ui.signUpToHome.LoginPayload
 import com.app.hihlo.utils.CommonUtils
 import com.app.hihlo.utils.CommonUtils.showCustomDialogWithBinding
-import com.app.hihlo.utils.VideoCacheManager
-import com.app.hihlo.utils.VideoStreamingSourceFactory
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.utils.network_utils.ProcessDialog
 import com.app.hihlo.utils.network_utils.Status
 import com.bumptech.glide.Glide
@@ -64,6 +63,7 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
     private val args:StoryFragmentArgs by navArgs()
     private val viewModel: StoryViewModel by viewModels()
     private lateinit var exoPlayer: ExoPlayer
+    private var storyPlayerListener: Player.Listener? = null
 
     private var seekBarHandler: Handler? = null
     private var seekBarRunnable: Runnable? = null
@@ -398,77 +398,63 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
 
     @OptIn(UnstableApi::class)
     private fun setupPlayer(videoUrl: String) {
-        exoPlayer = ExoPlayer.Builder(requireContext()).build()
-        binding.playerView.player = exoPlayer
-
-        /*exoPlayer.addListener(object : Player.Listener {
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                val width = videoSize.width
-                val height = videoSize.height
-
-                if (width > height) {
-                    // Landscape video
-                    binding.playerView.resizeMode =
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT
-                } else {
-                    // Portrait video
-                    binding.playerView.resizeMode =
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                }
-            }
-        })
-        binding.playerView.setEnableComposeSurfaceSyncWorkaround(true)*/
-
-        // Required settings
-//        binding.playerView.controllerAutoShow = true
-//        binding.playerView.setControllerShowTimeoutMs(0)
-//        binding.playerView.showController()
-
-        // Disable tap-to-hide behavior
-//        binding.playerView.setOnTouchListener { _, _ ->
-//            true
-//        }
-
-        val cacheFactory = VideoCacheManager.buildCacheDataSource(requireContext())
-        val mediaSource = VideoStreamingSourceFactory.create(
-            url = videoUrl,
-            dataSourceFactory = cacheFactory
-        )
-
-        exoPlayer.setMediaSource(mediaSource)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-
-        exoPlayer.addListener(object : Player.Listener {
+        val validUrl = if (videoUrl.startsWith("http://") || videoUrl.startsWith("https://")) videoUrl else "https://$videoUrl"
+        val player = FeedPlayer.acquire(requireContext(), validUrl, 0L)
+        if (::exoPlayer.isInitialized && exoPlayer !== player) {
+            storyPlayerListener?.let { exoPlayer.removeListener(it) }
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+        }
+        exoPlayer = player
+        val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                if (!isAdded || view == null) return
                 when (state) {
                     Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
                     Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
                     Player.STATE_ENDED -> {
-                        exoPlayer.seekTo(0)
-                        exoPlayer.playWhenReady = true
-                        //navigateToOtherStory()
+                        player.seekTo(0)
+                        player.playWhenReady = true
                         findNavController().popBackStack()
                     }
                 }
             }
-        })
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (isAdded && view != null) {
+                    binding.videoLoader.visibility = View.GONE
+                    Log.e("StoryPlayback", "Shared player error: ${error.message}")
+                }
+            }
+        }
+        storyPlayerListener?.let { player.removeListener(it) }
+        storyPlayerListener = listener
+        player.addListener(listener)
+        binding.playerView.player = player
+        player.playWhenReady = true
     }
 
     override fun onPause() {
         super.onPause()
-        if (::exoPlayer.isInitialized) {
+        if (::exoPlayer.isInitialized && FeedPlayer.peek() === exoPlayer) {
             exoPlayer.playWhenReady = false
         }
     }
 
 
     override fun onDestroyView() {
-        super.onDestroyView()
-        if (::exoPlayer.isInitialized) {
-            exoPlayer.release()
+        storyPlayerListener?.let { listener ->
+            if (::exoPlayer.isInitialized) exoPlayer.removeListener(listener)
         }
+        storyPlayerListener = null
+        if (::exoPlayer.isInitialized) {
+            if (FeedPlayer.peek() === exoPlayer) {
+                exoPlayer.playWhenReady = false
+                exoPlayer.pause()
+            }
+            binding.playerView.player = null
+        }
+        // FeedPlayer is application-scoped and must survive fragment teardown.
+        super.onDestroyView()
     }
 
 }

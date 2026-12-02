@@ -18,15 +18,14 @@ import androidx.core.view.isVisible
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
 import com.app.hihlo.databinding.NewStoryItemBinding
 import com.app.hihlo.model.chat.Messages
 import com.app.hihlo.model.home.response.Story
+import com.app.hihlo.model.home.response.Post
 import com.app.hihlo.utils.CommonUtils
-import com.app.hihlo.utils.VideoCacheManager
-import com.app.hihlo.utils.VideoStreamingSourceFactory
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.utils.getString
 import com.bumptech.glide.Glide
 
@@ -34,7 +33,6 @@ import com.bumptech.glide.Glide
 class NewStoryPagerAdapter(
     private val context: Context,
     private val stories: List<Story>,
-    private val sharedPlayer: ExoPlayer,
     private val listener: OnStoryActionListener
 ) :
     RecyclerView.Adapter<NewStoryPagerAdapter.StoryViewHolder>() {
@@ -45,8 +43,8 @@ class NewStoryPagerAdapter(
     private var seekBarDuration = 6000L
     private var isSeekBarRunning = false
     private var currentVisibleHolder: StoryViewHolder? = null
-    private var storyPreloader: ExoPlayer? = null
-    private var preloadingStoryUrl: String? = null
+    private var sharedPlayer: ExoPlayer? = null
+    private var currentPlayerListener: androidx.media3.common.Player.Listener? = null
 
     private var lastWindowInsets: WindowInsetsCompat? = null
 
@@ -82,7 +80,7 @@ class NewStoryPagerAdapter(
             }
         })
 
-        fun bind(otherStoryData: Story, position: Int) {
+        fun bind(otherStoryData: Story, position: Int, playVideo: Boolean = true) {
             Log.e("TAG", "bind:fsya $otherStoryData ", )
             originalBottomPadding = binding.bottomLayout.paddingBottom
             binding.apply {
@@ -125,8 +123,8 @@ class NewStoryPagerAdapter(
                     seekBarElapsedTime = 0L
                     seekBarStartTime = 0L
 
-                    // ✅ Re-start seekbar progress
-                    startSeekBarProgress(storySeekBar, 6000)
+                    // Only the selected page owns the Story timer.
+                    if (playVideo) startSeekBarProgress(storySeekBar, 6000)
                 }
 
                 else {
@@ -139,12 +137,10 @@ class NewStoryPagerAdapter(
                     val playbackUrl = otherStoryData.playback_url
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() }
-                    if (playbackUrl != null) {
+                    if (playVideo && playbackUrl != null) {
                         setupPlayer(playbackUrl, binding)
                     } else {
-                        sharedPlayer.stop()
-                        sharedPlayer.clearMediaItems()
-                        playerView.isVisible = false
+                        playerView.player = null
                         videoLoader.isVisible = false
                     }
                 }
@@ -199,7 +195,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     pauseSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = false
+                    sharedPlayer?.playWhenReady = false
                 }
 
             } else {
@@ -207,7 +203,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     resumeSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = true
+                    sharedPlayer?.playWhenReady = true
                 }
             }
         }
@@ -222,7 +218,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     pauseSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = false
+                    sharedPlayer?.playWhenReady = false
                 }
 
             } else {
@@ -230,7 +226,7 @@ class NewStoryPagerAdapter(
                 if (story.asset_type == "I") {
                     resumeSeekBar()
                 } else {
-                    sharedPlayer.playWhenReady = true
+                    sharedPlayer?.playWhenReady = true
                 }
             }
         }
@@ -256,134 +252,54 @@ class NewStoryPagerAdapter(
 
     override fun getItemCount(): Int = stories.size
 
-    override fun onBindViewHolder(holder: StoryViewHolder, position: Int) {
-        val story = stories[position]
-        val binding = holder.binding
-
-        binding.apply {
-            sendButton.isVisible = true
-            sendEditText.isVisible = true
-            seenLayout.isVisible = false
-            deleteButton.isVisible = false
-
-            rightClickArea.bringToFront()
-            leftClickArea.bringToFront()
-            sideOptions.bringToFront()
-            playerView.isClickable=false
-            playerView.setOnClickListener {  }
-            Glide.with(context).load(story.userDetail?.profile_image)
-                .placeholder(R.drawable.profile_placeholder)
-                .error(R.drawable.profile_placeholder)
-                .into(userImage)
-            statusTime.text = CommonUtils.getTimeAgo(story.created_at ?: "")
-            userName.text = story.userDetail?.username
-            userLocation.text = story.userDetail?.city + ", " + (story.userDetail?.country ?: "")
-
-            // Release player for image
-            sharedPlayer.pause()
-            sharedPlayer.clearMediaItems()
-
-            if (story.asset_type == "I") {
-                // Image story
-                storyImage.isVisible = true
-                playerView.isVisible = false
-                storySeekBar.isVisible = true
-
-                Glide.with(context).load(story.asset_url).into(storyImage)
-
-                stopSeekBar()
-                storySeekBar.progress = 0
-                startSeekBarProgress(storySeekBar, 6000)
-
-            } else {
-                // Video story
-                storyImage.isVisible = false
-                playerView.isVisible = true
-                storySeekBar.isVisible = false
-
-                stopSeekBar()
-                val playbackUrl = story.playback_url
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                if (playbackUrl != null) {
-                    setupPlayer(playbackUrl, binding)
-                } else {
-                    sharedPlayer.stop()
-                    sharedPlayer.clearMediaItems()
-                    playerView.isVisible = false
-                    videoLoader.isVisible = false
-                }
-            }
+    override fun onViewDetachedFromWindow(holder: StoryViewHolder) {
+        if (holder === currentVisibleHolder) {
+            holder.binding.playerView.player = null
         }
+        super.onViewDetachedFromWindow(holder)
+    }
 
+    override fun onBindViewHolder(holder: StoryViewHolder, position: Int) {
+        // ViewPager2 binds adjacent pages for smooth swipes. Binding must not
+        // start playback or timers; NewStoryFragment activates only the selected page.
+        holder.bind(stories[position], position, playVideo = false)
     }
 
     fun preloadNextStory(position: Int) {
         preloadNextStoryChunks(position + 1)
     }
 
-    @OptIn(UnstableApi::class)
     private fun preloadNextStoryChunks(position: Int) {
-        val nextStory = stories.getOrNull(position)
-        val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
-            ?.playback_url
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        if (nextUrl == null) {
-            releaseStoryPreloader()
-            return
+        val upcoming = stories.drop(position).take(2).map { story ->
+            Post(asset_type = story.asset_type, playback_url = story.playback_url)
         }
+        FeedPlayer.prebufferPage(context.applicationContext, upcoming, pageSize = 2)
+    }
 
-        val validUrl = if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
-            nextUrl
-        } else {
-            "https://$nextUrl"
-        }
-        if (preloadingStoryUrl == validUrl) return
-        releaseStoryPreloader()
-
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_000, 2_500, 250, 500)
-            .build()
-        val player = ExoPlayer.Builder(context.applicationContext)
-            .setLoadControl(loadControl)
-            .build()
-        storyPreloader = player
-        preloadingStoryUrl = validUrl
-
-        player.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == androidx.media3.common.Player.STATE_READY && storyPreloader === player) {
-                    releaseStoryPreloader()
-                }
-            }
-
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                Log.w("StoryPreload", "Next story warm-up failed: ${error.message}")
-                if (storyPreloader === player) releaseStoryPreloader()
-            }
-        })
-
-        try {
-            val cacheFactory = VideoCacheManager.buildCacheDataSource(context.applicationContext)
-            player.setMediaSource(VideoStreamingSourceFactory.create(validUrl, cacheFactory))
-            player.prepare()
-            player.playWhenReady = false
-        } catch (error: Exception) {
-            Log.w("StoryPreload", "Unable to warm next story: ${error.message}")
-            releaseStoryPreloader()
+    fun pauseActivePlayer() {
+        if (sharedPlayer != null && FeedPlayer.peek() === sharedPlayer) {
+            sharedPlayer?.playWhenReady = false
+            sharedPlayer?.pause()
         }
     }
 
-    private fun releaseStoryPreloader() {
-        val player = storyPreloader
-        storyPreloader = null
-        preloadingStoryUrl = null
-        player?.release()
+    fun resumeActivePlayer() {
+        val position = currentVisibleHolder?.bindingAdapterPosition ?: RecyclerView.NO_POSITION
+        if (position != RecyclerView.NO_POSITION && stories.getOrNull(position)?.asset_type != "I") {
+            if (sharedPlayer != null && FeedPlayer.peek() === sharedPlayer) {
+                sharedPlayer?.playWhenReady = true
+            }
+        }
     }
 
     fun releasePreloader() {
-        releaseStoryPreloader()
+        currentPlayerListener?.let { sharedPlayer?.removeListener(it) }
+        currentPlayerListener = null
+        if (sharedPlayer != null && FeedPlayer.peek() === sharedPlayer) {
+            sharedPlayer?.playWhenReady = false
+            sharedPlayer?.pause()
+        }
+        currentVisibleHolder?.binding?.playerView?.player = null
     }
 
     fun stopSeekBar() {
@@ -438,28 +354,36 @@ class NewStoryPagerAdapter(
 
     @OptIn(UnstableApi::class)
     private fun setupPlayer(videoUrl: String, binding: NewStoryItemBinding) {
-        if (currentVideoUrl == videoUrl && sharedPlayer.isPlaying) {
-            return  // Already playing this video
+        val validUrl = if (videoUrl.startsWith("http://") || videoUrl.startsWith("https://")) videoUrl else "https://$videoUrl"
+        val player = FeedPlayer.acquire(context, validUrl, 0L)
+        if (sharedPlayer !== player) {
+            currentPlayerListener?.let { sharedPlayer?.removeListener(it) }
+            sharedPlayer?.playWhenReady = false
+            sharedPlayer?.pause()
         }
+        sharedPlayer = player
+        binding.playerView.player = player
 
-        currentVideoUrl = videoUrl
-
-        binding.playerView.player = sharedPlayer
-        sharedPlayer.stop()
-        sharedPlayer.clearMediaItems()
-        sharedPlayer.seekTo(0)
-
-        if (preloadingStoryUrl == videoUrl) releaseStoryPreloader()
-        val cacheFactory = VideoCacheManager.buildCacheDataSource(context)
-        val mediaSource = VideoStreamingSourceFactory.create(
-            url = videoUrl,
-            dataSourceFactory = cacheFactory
-        )
-
-        sharedPlayer.setMediaSource(mediaSource)
-        sharedPlayer.prepare()
-        sharedPlayer.playWhenReady = true
-
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (!binding.root.isAttachedToWindow) return
+                when (state) {
+                    androidx.media3.common.Player.STATE_BUFFERING -> binding.videoLoader.visibility = View.VISIBLE
+                    androidx.media3.common.Player.STATE_READY -> binding.videoLoader.visibility = View.GONE
+                    androidx.media3.common.Player.STATE_ENDED -> this@NewStoryPagerAdapter.listener.onVideoEnd()
+                }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (binding.root.isAttachedToWindow) {
+                    binding.videoLoader.visibility = View.GONE
+                    Log.e("StoryPlayback", "Shared player error: ${error.message}")
+                }
+            }
+        }
+        currentPlayerListener?.let { player.removeListener(it) }
+        currentPlayerListener = listener
+        player.addListener(listener)
+        player.playWhenReady = true
         binding.videoLoader.visibility = View.VISIBLE
     }
 
