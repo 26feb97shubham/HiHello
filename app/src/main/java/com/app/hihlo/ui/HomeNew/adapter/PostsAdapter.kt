@@ -968,7 +968,6 @@ class PostsAdapter(
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object FeedPlayer {
     private const val CACHE_BYTES = 200L * 1024 * 1024
-    private const val PRELOAD_BYTES = 1024L * 1024 // bounded preview read
 
     private class Slot(val player: androidx.media3.exoplayer.ExoPlayer) {
         var url: String? = null
@@ -976,7 +975,6 @@ object FeedPlayer {
     private var cacheFactory: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
     @Volatile private var slots: List<Slot>? = null
     private var active: Slot? = null
-    private val preloaded = HashSet<String>()
     private val pagePrefetchQueue = java.util.ArrayDeque<String>()
     private var pagePrefetchGeneration = 0
     private var pagePrefetchListener: androidx.media3.common.Player.Listener? = null
@@ -1205,24 +1203,4 @@ object FeedPlayer {
         owner = null
     }
 
-    fun preload(context: Context, url: String) {
-        // HLS must be prefetched by an ExoPlayer slot so its playlist and segment
-        // requests are parsed and cached correctly. Never cache an arbitrary byte
-        // range from the .m3u8 manifest as if it were a progressive MP4.
-        if (url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)) return
-        synchronized(preloaded) { if (!preloaded.add(url)) return }
-        val dataSourceFactory = factory(context)
-        executor.execute {
-            try {
-                val dataSource = dataSourceFactory.createDataSource()
-                val spec = androidx.media3.datasource.DataSpec.Builder()
-                    .setUri(android.net.Uri.parse(url))
-                    .setLength(PRELOAD_BYTES)
-                    .build()
-                androidx.media3.datasource.cache.CacheWriter(dataSource, spec, null, null).cache()
-            } catch (e: Exception) {
-                synchronized(preloaded) { preloaded.remove(url) }
-            }
-        }
-    }
 }
