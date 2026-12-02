@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 class ReelAdapter(
     private val currentUserId: String,
     private val reels: MutableList<Reel>,
-    private val exoPlayer: ExoPlayer,
+    private var exoPlayer: ExoPlayer,
     private val followSelected: (Int, Int, Int) -> Unit,
     private val addReelSelected: (String) -> Unit,
     private val openSideOptions: (Int, Int, View) -> Unit,
@@ -73,6 +73,16 @@ class ReelAdapter(
 
     var currentPlayingPosition: Int = -1
     var currentViewHolder: ReelViewHolder? = null
+
+    fun setPlayer(player: ExoPlayer) {
+        if (exoPlayer === player) return
+        currentViewHolder?.let { holder ->
+            holder.playerView.setKeepContentOnPlayerReset(true)
+            holder.detachPlayer()
+        }
+        exoPlayer = player
+        notifyItemRangeChanged(0, reels.size)
+    }
     var adapterPosition: Int = 0
     private val storiesList: MutableList<Story> = mutableListOf()
     private var systemStatusBarHeight = 0
@@ -92,12 +102,13 @@ class ReelAdapter(
         val loader = binding.videoLoader
 
         init {
+            playerView.setKeepContentOnPlayerReset(true)
             applyCornerRadiusToViewHolder(this)
         }
 
         fun showLoader() {
-            loader.indeterminateDrawable = loader.context.createPinkProgressDrawable(42f)
-            loader.visibility = View.VISIBLE
+            // Buffering indicator is intentionally disabled; the shared player is prewarmed.
+            loader.visibility = View.GONE
         }
 
         fun hideLoader() {
@@ -161,7 +172,6 @@ class ReelAdapter(
                     Player.STATE_READY -> {
                         playerView.alpha = 1f
                         hideLoader()
-                        hideThumbnail()
                     }
                     Player.STATE_ENDED -> {
                         exoPlayer.seekTo(0)
@@ -187,7 +197,6 @@ class ReelAdapter(
                     muteUnmuteIcon.isVisible = false
                     playerView.alpha = 1f
                     hideLoader()
-                    hideThumbnail()
                 }
             }
         }
@@ -195,6 +204,11 @@ class ReelAdapter(
 
         @OptIn(UnstableApi::class)
         fun bind(reel: Reel, isCurrent: Boolean, adapter_position: Int) {
+            reelImageView.animate().cancel()
+            reelImageView.setImageDrawable(null)
+            reelImageView.alpha = 0f
+            reelImageView.isVisible = false
+            playerView.setKeepContentOnPlayerReset(true)
             //RTVariable.REELS_POSITION = adapterPosition
             if (from=="profile"){
 //                addReelButton.alpha = 0.5f
@@ -478,65 +492,21 @@ class ReelAdapter(
                     })
                     .into(reelImageView)
             } else {
-                // Video reel: ALWAYS load video thumbnail / preview frame into reelImageView with zoom/centerCrop
-                reelImageView.isVisible = true
-                reelImageView.alpha = 1f
-
-                // Do not decode a frame from playback_url while RecyclerView binds.
-                // That forces a network read/decode during scrolling. Prefer a server
-                // thumbnail or a previously generated local cover; keep a placeholder
-                // if neither exists.
-                val loadVideoFrameThumbnail = {
-                    reelImageView.setImageResource(R.drawable.placeholder_image)
-                }
-
-                val serverThumb = reel.thumbnail?.trim()
-                val thumbUrl = if (!serverThumb.isNullOrEmpty()) {
-                    serverThumb
-                } else {
-                    com.app.hihlo.utils.CoverPhotoCache.getCover(itemView.context, reel.playback_url)
-                }
-                if (!thumbUrl.isNullOrEmpty()) {
-                    Glide.with(itemView.context)
-                        .asBitmap()
-                        .load(thumbUrl)
-                        .diskCacheStrategy(DiskCacheStrategy.ALL)
-                        .listener(object : com.bumptech.glide.request.RequestListener<Bitmap> {
-                            override fun onLoadFailed(
-                                e: com.bumptech.glide.load.engine.GlideException?,
-                                model: Any?,
-                                target: com.bumptech.glide.request.target.Target<Bitmap>,
-                                isFirstResource: Boolean
-                            ): Boolean {
-                                itemView.post { loadVideoFrameThumbnail() }
-                                return true
-                            }
-                            override fun onResourceReady(
-                                resource: Bitmap,
-                                model: Any,
-                                target: com.bumptech.glide.request.target.Target<Bitmap>?,
-                                dataSource: com.bumptech.glide.load.DataSource,
-                                isFirstResource: Boolean
-                            ): Boolean {
-                                applyFixedWidth(reelImageView)
-                                return false
-                            }
-                        })
-                        .into(reelImageView)
-                } else {
-                    loadVideoFrameThumbnail()
-                }
+                // Video Reels render directly in PlayerView from the shared prefetched player.
+                // No thumbnail or preview frame is requested or displayed.
+                reelImageView.animate().cancel()
+                reelImageView.setImageDrawable(null)
+                reelImageView.alpha = 0f
+                reelImageView.isVisible = false
+                playerView.setKeepContentOnPlayerReset(true)
+            }
 
                 if (isCurrent) {
                     playerView.isVisible = true
-                    if (exoPlayer.isPlaying || exoPlayer.playbackState == Player.STATE_READY) {
-                        playerView.alpha = 1f
-                        hideThumbnail()
-                        hideLoader()
-                    } else if (playerView.alpha != 1f) {
-                        playerView.alpha = 0f
-                        showLoader()
-                    }
+                    playerView.alpha = 1f
+                    playerView.setKeepContentOnPlayerReset(true)
+                    showThumbnail()
+                    hideLoader()
                     playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     if (playerView.player != exoPlayer) {
                         attachPlayer()
@@ -606,10 +576,10 @@ class ReelAdapter(
                 }
             }
         }
-        // Image post -> asset_url, video post -> playback_url (falls back to asset_url if HLS isn't ready)
+        // Images use asset_url; videos must use playback_url only.
         fun Reel.mediaUrl(): String =
             if (assetType == "I") assetUrl
-            else (playback_url?.takeIf { it.isNotBlank() } ?: assetUrl)
+            else playback_url?.trim().orEmpty()
 
         fun setControlsVisibility(visible: Boolean, animate: Boolean = true) {
             val targetAlpha = if (visible) 1f else 0f
@@ -696,10 +666,12 @@ class ReelAdapter(
         }
 
         fun showThumbnail() {
+            // No poster/thumbnail between clips; PlayerView retains the last decoded frame.
             reelImageView.animate().cancel()
-            applyFixedWidth(reelImageView)
-            reelImageView.alpha = 1f
-            reelImageView.isVisible = true
+            reelImageView.setImageDrawable(null)
+            reelImageView.alpha = 0f
+            reelImageView.isVisible = false
+            playerView.setKeepContentOnPlayerReset(true)
         }
 
         fun hideThumbnail() {

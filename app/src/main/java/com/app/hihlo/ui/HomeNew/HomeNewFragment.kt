@@ -53,6 +53,7 @@ import com.app.hihlo.preferences.UserPreference
 import com.app.hihlo.preferences.UserPreference.selectedGender
 import com.app.hihlo.ui.HomeNew.StatusModel.StatusViewModel
 import com.app.hihlo.ui.HomeNew.activity.PlayStatusActivity
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.ui.HomeNew.adapter.PostsAdapter
 import com.app.hihlo.ui.HomeNew.adapter.StoriesHeaderAdapter
 import com.app.hihlo.ui.HomeNew.utility.FilePickerBottomsheet
@@ -165,7 +166,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 viewModel.stories
             )
             if (RTVariable.statusListGlobal.isNotEmpty()) {
-                storiesHeaderAdapter.updateStories(RTVariable.statusListGlobal)
+                statusListGlobal = RTVariable.statusListGlobal
+                prebufferStoryPage(statusListGlobal)
+                storiesHeaderAdapter.updateStories(statusListGlobal)
             }
             val scrollPos = UserDataManager.getHomeScrollPosition(requireContext())
             val scrollOffsetY = UserDataManager.getHomeScrollYPosition(requireContext())
@@ -639,6 +642,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                                 }
                                 // clicked view ki position lo
                                 val targetUserId = post.user_id.toString()
+                                statusListGlobal.firstOrNull {
+                                    it.user_id.toString() == targetUserId
+                                }?.let { prebufferStoryPage(listOf(it)) }
                                 val location = IntArray(2)
                                 view.getLocationOnScreen(location)
                                 val centerX = location[0] + view.width / 2
@@ -899,6 +905,29 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         }
     }
 
+    /** Prefetch the first playable chunks for the next Story videos as soon as
+     * the Stories API page arrives, so the viewer can reuse the shared disk cache. */
+    private fun prebufferStoryPage(users: List<StoryUser>) {
+        val clips = users.asSequence()
+            .flatMap { it.stories.asSequence() }
+            .filter { it.asset_type.equals("V", ignoreCase = true) }
+            .map { story ->
+                Post(
+                    asset_type = story.asset_type,
+                    playback_url = story.playback_url
+                )
+            }
+            .take(10)
+            .toList()
+        if (clips.isNotEmpty()) {
+            FeedPlayer.prebufferPage(
+                requireContext().applicationContext,
+                clips,
+                pageSize = clips.size
+            )
+        }
+    }
+
     private fun getRefreshMainStory(gender_id: Int) {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -912,6 +941,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 if (response.status == 1 && response.code == 200) {
                     statusListGlobal = response.payload
                     RTVariable.statusListGlobal = statusListGlobal
+                    prebufferStoryPage(statusListGlobal)
                     viewLifecycleOwner.lifecycleScope.launch {
                         delay(1000)
                         if (!isAdded || _binding == null) return@launch
@@ -1722,6 +1752,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                         if (it.data.code == 200) {
                             statusListGlobal = it.data.payload
                             RTVariable.statusListGlobal = statusListGlobal
+                            prebufferStoryPage(statusListGlobal)
                             viewLifecycleOwner.lifecycleScope.launch {
                                 delay(1000)
                                 if (!isAdded || _binding == null) return@launch
@@ -2003,6 +2034,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
     fun getSelectedTheStory(option: Int, value: StoryUser, position: Int, itemView: View) {
         if (option == 2) {
+            // Prioritize the tapped user's Stories ahead of other queued feed chunks.
+            prebufferStoryPage(listOf(value))
             val imageView: View = if (position == 0) {
                 itemView.findViewById<View>(R.id.myStoryImageView)
             } else {

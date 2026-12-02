@@ -98,6 +98,11 @@ class PlayStatusActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPlayStatusBinding
 
     private var player: ExoPlayer? = null
+    private val storyPlaybackListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED) playNext()
+        }
+    }
     private lateinit var userStoryList: ArrayList<StoryUser>
 
     private var currentUserIndex = 0
@@ -466,18 +471,28 @@ class PlayStatusActivity : AppCompatActivity() {
         setupProgressBars()
         val story = getCurrentStory()
 
-        // Prefetch only the initial HLS segment for videos in this user's story
-        // page. Remaining segments are requested on demand during playback.
+        // Queue upcoming Stories across the remaining users while this Story plays.
+        // The shared disk cache is reused by the Story ExoPlayer.
+        val upcomingStoryVideos = buildList {
+            for (userIndex in currentUserIndex until userStoryList.size) {
+                val storyUser = userStoryList[userIndex]
+                val firstStoryIndex = if (userIndex == currentUserIndex) currentStoryIndex else 0
+                storyUser.stories.drop(firstStoryIndex)
+                    .filter { it.asset_type.equals("V", ignoreCase = true) }
+                    .forEach { item ->
+                        add(
+                            com.app.hihlo.model.home.response.Post(
+                                asset_type = item.asset_type,
+                                playback_url = item.playback_url
+                            )
+                        )
+                    }
+            }
+        }
         FeedPlayer.prebufferPage(
             this,
-            user.stories.drop(currentStoryIndex + 1).take(1).map { item ->
-                com.app.hihlo.model.home.response.Post(
-                    asset_type = item.asset_type,
-                    playback_url = item.playback_url,
-                    asset_url = item.asset_url
-                )
-            },
-            pageSize = 1
+            upcomingStoryVideos,
+            pageSize = upcomingStoryVideos.size
         )
 
         viewModel.hitSeenStoryDataApi(
@@ -488,7 +503,8 @@ class PlayStatusActivity : AppCompatActivity() {
         )
 
         updateUIForStory(story)
-        releasePlayer()
+        resetPlayerForNextStory()
+        binding.playerView.setKeepContentOnPlayerReset(true)
         handler.removeCallbacks(imageRunnable)
         progressHandler.removeCallbacksAndMessages(null)
 
@@ -536,10 +552,8 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
-            // playback_url is the streaming source for both HLS (.m3u8) and MP4.
-            // asset_url is used only as a backward-compatible fallback when playback_url is absent.
+            // Video playback must always use the server-generated playback_url.
             val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() }
-                ?: story.asset_url?.takeIf { it.isNotBlank() }
                 ?: run {
                     playNext()
                     return
@@ -548,38 +562,18 @@ class PlayStatusActivity : AppCompatActivity() {
                 !playbackRawUrl.startsWith("https://")) {
                 "https://$playbackRawUrl"
             } else playbackRawUrl
-            val playbackPath = playbackUrl.substringBefore('?').substringBefore('#')
-            val isHls = playbackPath.endsWith(".m3u8", ignoreCase = true)
-            val isMp4 = playbackPath.endsWith(".mp4", ignoreCase = true)
+            // Reuse the same ExoPlayer slot that the pagination prefetch queue warmed.
+            // This avoids starting a second independent network read for the same Story.
+            player = com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, playbackUrl, 0L)
+            player?.repeatMode = Player.REPEAT_MODE_OFF
+            if (binding.playerView.player !== player) binding.playerView.player = player
+            binding.playerView.setKeepContentOnPlayerReset(true)
+            binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
-            val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
-                .setInitialBitrateEstimate(1_500_000L)
-                .build()
-            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                // Start playback with a small buffer; Media3 fetches subsequent data as needed.
-                .setBufferDurationsMs(1_000, 6_000, 250, 750)
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build()
-            player = ExoPlayer.Builder(this)
-                .setBandwidthMeter(bandwidthMeter)
-                .setLoadControl(loadControl)
-                .build()
-            player!!.trackSelectionParameters = player!!.trackSelectionParameters
-                .buildUpon()
-                .setMaxVideoBitrate(2_500_000)
-                .build()
-            binding.playerView.player = player
-            binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-
-            // Shared source: HLS segments or progressive MP4 byte-range reads,
-            // cached through the application-wide VideoCacheManager.
-            val cacheFactory = com.app.hihlo.utils.VideoCacheManager.buildCacheDataSource(this)
-            val mediaSource = com.app.hihlo.utils.VideoStreamingSourceFactory.create(
-                url = playbackUrl,
-                dataSourceFactory = cacheFactory
-            )
-            player?.setMediaSource(mediaSource)
-            player?.prepare()
+            player?.removeListener(storyPlaybackListener)
+            player?.addListener(storyPlaybackListener)
+            // acquire() has already prepared the prefetched source or started it
+            // through the shared cache when this Story was not prefetched in time.
 
             // Set solid black background for videos (no gradient)
             binding.storyBackground.setBackgroundColor(Color.BLACK)
@@ -598,11 +592,6 @@ class PlayStatusActivity : AppCompatActivity() {
 
             player?.play()
             startVideoProgress()
-            player?.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) playNext()
-                }
-            })
         }
     }
 
@@ -1076,8 +1065,18 @@ class PlayStatusActivity : AppCompatActivity() {
         binding.blurBackground.isVisible = false
     }
 
+    /** Pause the previous clip but retain its decoded frame until the next clip renders. */
+    private fun resetPlayerForNextStory() {
+        player?.removeListener(storyPlaybackListener)
+        player?.playWhenReady = false
+        player?.pause()
+    }
+
     private fun releasePlayer() {
-        player?.release()
+        binding.playerView.player = null
+        // FeedPlayer owns this shared instance; an Activity must not release it.
+        player?.removeListener(storyPlaybackListener)
+        player?.pause()
         player = null
     }
 
