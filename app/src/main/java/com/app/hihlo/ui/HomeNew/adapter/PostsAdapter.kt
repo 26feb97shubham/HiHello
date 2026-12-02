@@ -644,15 +644,11 @@ class PostsAdapter(
             val start = bindingAdapterPosition
             if (start == RecyclerView.NO_POSITION) return
             val ctx = binding.root.context
-            var buffered = false
-            val last = minOf(start + 4, postsList.lastIndex)
-            for (i in (start + 1)..last) {
-                val p = postsList[i]
-                if (p.asset_type?.uppercase() != "V") continue
-                val url = videoUrlOf(p) ?: continue
-                if (!buffered) buffered = true
-            }
-            FeedPlayer.prebufferPage(ctx, postsList.drop(start + 1).take(4), pageSize = 4)
+            FeedPlayer.prebufferPage(
+                ctx,
+                postsList.drop(start + 1).take(4),
+                pageSize = 4
+            )
         }
 
         private var loaderShown = false
@@ -1029,7 +1025,7 @@ object FeedPlayer {
                 )
                 .setLoadControl(
                     androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(1_000, 3_000, 250, 500)
+                        .setBufferDurationsMs(2_500, 8_000, 250, 1_000)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
                 )
@@ -1106,8 +1102,8 @@ object FeedPlayer {
                         post.media?.any { it.playback_url?.isNotBlank() == true } == true))
             }
             .mapNotNull { post ->
-                // playback_url is the preferred source. HLS URLs are streamed as
-                // media segments and cached by Media3; original_url is fallback only.
+                // playback_url is the only permitted video source. Media3 caches
+                // the initial HLS segments / progressive byte ranges on demand.
                 val url = post.playback_url?.trim()?.takeIf { it.isNotEmpty() }
                     ?: post.media?.sortedBy { it.sort_order ?: 0 }
                         ?.firstNotNullOfOrNull { it.playback_url?.trim()?.takeIf(String::isNotEmpty) }
