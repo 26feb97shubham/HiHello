@@ -504,6 +504,7 @@ class PlayStatusActivity : AppCompatActivity() {
 
         updateUIForStory(story)
         resetPlayerForNextStory()
+        binding.playerView.setKeepContentOnPlayerReset(true)
         handler.removeCallbacks(imageRunnable)
         progressHandler.removeCallbacksAndMessages(null)
 
@@ -573,17 +574,11 @@ class PlayStatusActivity : AppCompatActivity() {
                 .setBufferDurationsMs(2_000, 8_000, 2_000, 2_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
-            if (player == null) {
-                player = ExoPlayer.Builder(this)
-                    .setBandwidthMeter(bandwidthMeter)
-                    .setLoadControl(loadControl)
-                    .build()
-                player!!.trackSelectionParameters = player!!.trackSelectionParameters
-                    .buildUpon()
-                    .setMaxVideoBitrate(2_500_000)
-                    .build()
-            }
+            // Reuse the same ExoPlayer slot that the pagination prefetch queue warmed.
+            // This avoids starting a second independent network read for the same Story.
+            player = com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, playbackUrl, 0L)
             if (binding.playerView.player !== player) binding.playerView.player = player
+            binding.playerView.setKeepContentOnPlayerReset(true)
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
             // Shared source: HLS segments or progressive MP4 byte-range reads,
@@ -595,8 +590,8 @@ class PlayStatusActivity : AppCompatActivity() {
             )
             player?.removeListener(storyPlaybackListener)
             player?.addListener(storyPlaybackListener)
-            player?.setMediaSource(mediaSource)
-            player?.prepare()
+            // acquire() has already prepared the prefetched source or started it
+            // through the shared cache when this Story was not prefetched in time.
 
             // Set solid black background for videos (no gradient)
             binding.storyBackground.setBackgroundColor(Color.BLACK)
@@ -1088,18 +1083,16 @@ class PlayStatusActivity : AppCompatActivity() {
         binding.blurBackground.isVisible = false
     }
 
-    /** Stop the previous Story but retain the ExoPlayer instance for the next clip. */
+    /** Pause the previous clip but retain its decoded frame until the next clip renders. */
     private fun resetPlayerForNextStory() {
-        player?.let { current ->
-            current.playWhenReady = false
-            current.stop()
-            current.clearMediaItems()
-        }
+        player?.playWhenReady = false
+        player?.pause()
     }
 
     private fun releasePlayer() {
         binding.playerView.player = null
-        player?.release()
+        // FeedPlayer owns this shared instance; an Activity must not release it.
+        player?.pause()
         player = null
     }
 
