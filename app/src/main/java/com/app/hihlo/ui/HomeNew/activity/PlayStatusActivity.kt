@@ -1066,6 +1066,7 @@ class PlayStatusActivity : AppCompatActivity() {
 
     /** Pause the previous clip but retain its decoded frame until the next clip renders. */
     private fun resetPlayerForNextStory() {
+        player?.removeListener(storyPlaybackListener)
         player?.playWhenReady = false
         player?.pause()
     }
@@ -1073,6 +1074,7 @@ class PlayStatusActivity : AppCompatActivity() {
     private fun releasePlayer() {
         binding.playerView.player = null
         // FeedPlayer owns this shared instance; an Activity must not release it.
+        player?.removeListener(storyPlaybackListener)
         player?.pause()
         player = null
     }
