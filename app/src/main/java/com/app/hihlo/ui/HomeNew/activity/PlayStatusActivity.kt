@@ -499,7 +499,7 @@ class PlayStatusActivity : AppCompatActivity() {
         )
 
         updateUIForStory(story)
-        releasePlayer()
+        resetPlayerForNextStory()
         handler.removeCallbacks(imageRunnable)
         progressHandler.removeCallbacksAndMessages(null)
 
@@ -569,14 +569,16 @@ class PlayStatusActivity : AppCompatActivity() {
                 .setBufferDurationsMs(2_000, 8_000, 250, 1_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
-            player = ExoPlayer.Builder(this)
-                .setBandwidthMeter(bandwidthMeter)
-                .setLoadControl(loadControl)
-                .build()
-            player!!.trackSelectionParameters = player!!.trackSelectionParameters
-                .buildUpon()
-                .setMaxVideoBitrate(2_500_000)
-                .build()
+            if (player == null) {
+                player = ExoPlayer.Builder(this)
+                    .setBandwidthMeter(bandwidthMeter)
+                    .setLoadControl(loadControl)
+                    .build()
+                player!!.trackSelectionParameters = player!!.trackSelectionParameters
+                    .buildUpon()
+                    .setMaxVideoBitrate(2_500_000)
+                    .build()
+            }
             binding.playerView.player = player
             binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
 
@@ -1085,7 +1087,18 @@ class PlayStatusActivity : AppCompatActivity() {
         binding.blurBackground.isVisible = false
     }
 
+    /** Stop the previous Story but retain the ExoPlayer instance for the next clip. */
+    private fun resetPlayerForNextStory() {
+        player?.let { current ->
+            current.playWhenReady = false
+            current.stop()
+            current.clearMediaItems()
+        }
+        binding.playerView.player = null
+    }
+
     private fun releasePlayer() {
+        binding.playerView.player = null
         player?.release()
         player = null
     }
