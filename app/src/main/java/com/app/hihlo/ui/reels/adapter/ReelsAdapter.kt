@@ -107,8 +107,7 @@ class ReelAdapter(
         }
 
         fun showLoader() {
-            // Keep the server thumbnail visible while prefetched chunks become ready.
-            // Do not flash a spinner over the Reel surface.
+            // Buffering indicator is intentionally disabled; the shared player is prewarmed.
             loader.visibility = View.GONE
         }
 
@@ -173,7 +172,6 @@ class ReelAdapter(
                     Player.STATE_READY -> {
                         playerView.alpha = 1f
                         hideLoader()
-                        // Keep the poster visible until onRenderedFirstFrame.
                     }
                     Player.STATE_ENDED -> {
                         exoPlayer.seekTo(0)
@@ -199,7 +197,6 @@ class ReelAdapter(
                     muteUnmuteIcon.isVisible = false
                     playerView.alpha = 1f
                     hideLoader()
-                    // Thumbnail is cleared only by onRenderedFirstFrame.
                 }
             }
         }
