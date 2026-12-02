@@ -406,8 +406,9 @@ class SecondStoryFragment : Fragment() {
     private fun preloadNextStoryChunks(position: Int) {
         val nextStory = storyList.getOrNull(position)
         val nextUrl = nextStory?.takeIf { it.asset_type != "I" }
-            ?.let { it.playback_url?.takeIf { url -> url.isNotBlank() } ?: it.asset_url }
-            ?.takeIf { it.isNotBlank() }
+            ?.playback_url
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
         if (nextUrl == null) {
             releaseStoryPreloader()
             return
