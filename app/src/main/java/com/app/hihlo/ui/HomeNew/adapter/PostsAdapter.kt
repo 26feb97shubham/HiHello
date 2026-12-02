@@ -633,6 +633,22 @@ class PostsAdapter(
             if (restoreThumb) boundPost?.let { showThumbnail(it) }
         }
 
+        /** Detach this Home surface without clearing the active slot's prepared media. */
+        fun detachForHandoff() {
+            if (FeedPlayer.owner !== this) return
+            FeedPlayer.peek()?.let { player ->
+                activePostId?.let { videoPositions[it] = player.currentPosition }
+                player.playWhenReady = false
+                player.pause()
+                player.removeListener(playerListener)
+            }
+            binding.postVideo.player = null
+            FeedPlayer.owner = null
+            if (currentViewHolder === this) currentViewHolder = null
+            activePostId = null
+            hideBufferingUI()
+        }
+
 
         private fun preloadNext() {
             val start = bindingAdapterPosition
@@ -1066,7 +1082,9 @@ object FeedPlayer {
                 pagePrefetchSlot = null
             }
         }
-        val previousActive = active
+        // Detach the previous surface before handing the shared player to another screen.
+        owner?.detachForHandoff()
+                val previousActive = active
         if (previousActive != null && previousActive !== slot) {
             previousActive.player.playWhenReady = false
             previousActive.player.pause()
