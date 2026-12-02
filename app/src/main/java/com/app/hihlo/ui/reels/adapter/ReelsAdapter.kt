@@ -607,7 +607,7 @@ class ReelAdapter(
                 }
             }
         }
-        // Image post -> asset_url, video post -> playback_url (falls back to asset_url if HLS isn't ready)
+        // Images use asset_url; videos must use playback_url only.
         fun Reel.mediaUrl(): String =
             if (assetType == "I") assetUrl
             else playback_url?.trim().orEmpty()
