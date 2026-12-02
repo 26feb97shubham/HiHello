@@ -53,6 +53,7 @@ import com.app.hihlo.preferences.UserPreference
 import com.app.hihlo.preferences.UserPreference.selectedGender
 import com.app.hihlo.ui.HomeNew.StatusModel.StatusViewModel
 import com.app.hihlo.ui.HomeNew.activity.PlayStatusActivity
+import com.app.hihlo.ui.HomeNew.adapter.FeedPlayer
 import com.app.hihlo.ui.HomeNew.adapter.PostsAdapter
 import com.app.hihlo.ui.HomeNew.adapter.StoriesHeaderAdapter
 import com.app.hihlo.ui.HomeNew.utility.FilePickerBottomsheet
@@ -899,6 +900,29 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         }
     }
 
+    /** Prefetch the first playable chunks for the next Story videos as soon as
+     * the Stories API page arrives, so the viewer can reuse the shared disk cache. */
+    private fun prebufferStoryPage(users: List<StoryUser>) {
+        val clips = users.asSequence()
+            .flatMap { it.stories.asSequence() }
+            .filter { it.asset_type.equals("V", ignoreCase = true) }
+            .map { story ->
+                Post(
+                    asset_type = story.asset_type,
+                    playback_url = story.playback_url
+                )
+            }
+            .take(6)
+            .toList()
+        if (clips.isNotEmpty()) {
+            FeedPlayer.prebufferPage(
+                requireContext().applicationContext,
+                clips,
+                pageSize = clips.size
+            )
+        }
+    }
+
     private fun getRefreshMainStory(gender_id: Int) {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -912,6 +936,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 if (response.status == 1 && response.code == 200) {
                     statusListGlobal = response.payload
                     RTVariable.statusListGlobal = statusListGlobal
+                    prebufferStoryPage(statusListGlobal)
                     viewLifecycleOwner.lifecycleScope.launch {
                         delay(1000)
                         if (!isAdded || _binding == null) return@launch
@@ -1722,6 +1747,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                         if (it.data.code == 200) {
                             statusListGlobal = it.data.payload
                             RTVariable.statusListGlobal = statusListGlobal
+                            prebufferStoryPage(statusListGlobal)
                             viewLifecycleOwner.lifecycleScope.launch {
                                 delay(1000)
                                 if (!isAdded || _binding == null) return@launch
