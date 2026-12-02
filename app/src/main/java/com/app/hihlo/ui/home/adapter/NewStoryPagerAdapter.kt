@@ -33,8 +33,7 @@ import com.bumptech.glide.Glide
 class NewStoryPagerAdapter(
     private val context: Context,
     private val stories: List<Story>,
-    sharedPlayer: ExoPlayer,
-    private val listener: OnStoryActionListener
+    listener: OnStoryActionListener
 ) :
     RecyclerView.Adapter<NewStoryPagerAdapter.StoryViewHolder>() {
     private var seekBarHandler: Handler? = null
@@ -44,7 +43,7 @@ class NewStoryPagerAdapter(
     private var seekBarDuration = 6000L
     private var isSeekBarRunning = false
     private var currentVisibleHolder: StoryViewHolder? = null
-    private var sharedPlayer: ExoPlayer = sharedPlayer
+    private var sharedPlayer: ExoPlayer? = null
     private var currentPlayerListener: androidx.media3.common.Player.Listener? = null
 
     private var lastWindowInsets: WindowInsetsCompat? = null
@@ -141,7 +140,7 @@ class NewStoryPagerAdapter(
                     if (playbackUrl != null) {
                         setupPlayer(playbackUrl, binding)
                     } else {
-                        sharedPlayer.stop()
+                        sharedPlayer?.stop()
                         sharedPlayer.clearMediaItems()
                         playerView.isVisible = false
                         videoLoader.isVisible = false
@@ -326,6 +325,18 @@ class NewStoryPagerAdapter(
             Post(asset_type = story.asset_type, playback_url = story.playback_url)
         }
         FeedPlayer.prebufferPage(context.applicationContext, upcoming, pageSize = 2)
+    }
+
+    fun pauseActivePlayer() {
+        sharedPlayer?.playWhenReady = false
+        sharedPlayer?.pause()
+    }
+
+    fun resumeActivePlayer() {
+        val position = currentVisibleHolder?.bindingAdapterPosition ?: RecyclerView.NO_POSITION
+        if (position != RecyclerView.NO_POSITION && stories.getOrNull(position)?.asset_type != "I") {
+            sharedPlayer?.playWhenReady = true
+        }
     }
 
     fun releasePreloader() {
