@@ -1084,7 +1084,7 @@ object FeedPlayer {
         }
         // Detach the previous surface before handing the shared player to another screen.
         owner?.detachForHandoff()
-                val previousActive = active
+        val previousActive = active
         if (previousActive != null && previousActive !== slot) {
             previousActive.player.playWhenReady = false
             previousActive.player.pause()
