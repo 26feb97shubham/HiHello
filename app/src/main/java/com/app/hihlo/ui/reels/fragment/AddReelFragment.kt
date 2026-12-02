@@ -997,37 +997,52 @@ class AddReelFragment : Fragment() {
                 }
 
                 UserPreference.selectedMediaType == "I" -> {
-                    // View snapshots are captured before navigation; composition and
-                    // JPEG encoding happen on the process-scoped IO worker.
-                    val sourceBitmap = binding.selectedImageView.getCroppedBitmap()
-                    val overlayView = binding.overlayContainer
-                    val overlayBitmap = if (
-                        overlayView.childCount > 0 && overlayView.width > 0 && overlayView.height > 0
-                    ) {
-                        Bitmap.createBitmap(
-                            sourceBitmap.width,
-                            sourceBitmap.height,
-                            Bitmap.Config.ARGB_8888
-                        ).also { bitmap ->
-                            val canvas = Canvas(bitmap)
-                            canvas.scale(
-                                sourceBitmap.width.toFloat() / overlayView.width,
-                                sourceBitmap.height.toFloat() / overlayView.height
-                            )
-                            overlayView.draw(canvas)
-                        }
-                    } else null
+                    val imageView = binding.selectedImageView
+                    if (imageView.width > 0 && imageView.height > 0) {
+                        // View snapshots are captured before navigation; composition
+                        // and JPEG encoding happen on the process-scoped IO worker.
+                        val sourceBitmap = imageView.getCroppedBitmap()
+                        val overlayView = binding.overlayContainer
+                        val overlayBitmap = if (
+                            overlayView.childCount > 0 && overlayView.width > 0 && overlayView.height > 0
+                        ) {
+                            Bitmap.createBitmap(
+                                sourceBitmap.width,
+                                sourceBitmap.height,
+                                Bitmap.Config.ARGB_8888
+                            ).also { bitmap ->
+                                val canvas = Canvas(bitmap)
+                                canvas.scale(
+                                    sourceBitmap.width.toFloat() / overlayView.width,
+                                    sourceBitmap.height.toFloat() / overlayView.height
+                                )
+                                overlayView.draw(canvas)
+                            }
+                        } else null
 
-                    viewModel.enqueueBackgroundImageUpload(
-                        context = appContext,
-                        token = token,
-                        uploadType = uploadType,
-                        caption = captionText,
-                        sourceBitmap = sourceBitmap,
-                        overlayBitmap = overlayBitmap,
-                        colorMatrix = activeColorMatrix?.copyOf(),
-                        postHeightSize = UserPreference.selectedCropRatio
-                    )
+                        viewModel.enqueueBackgroundImageUpload(
+                            context = appContext,
+                            token = token,
+                            uploadType = uploadType,
+                            caption = captionText,
+                            sourceBitmap = sourceBitmap,
+                            overlayBitmap = overlayBitmap,
+                            colorMatrix = activeColorMatrix?.copyOf(),
+                            postHeightSize = UserPreference.selectedCropRatio
+                        )
+                    } else {
+                        // If the editor has not completed layout yet, preserve the
+                        // original media instead of generating an empty bitmap.
+                        viewModel.enqueueBackgroundUriUpload(
+                            context = appContext,
+                            sourceUri = UserPreference.seletedUri,
+                            token = token,
+                            uploadType = uploadType,
+                            assetType = "I",
+                            caption = captionText,
+                            postHeightSize = UserPreference.selectedCropRatio
+                        )
+                    }
                 }
 
                 else -> {
