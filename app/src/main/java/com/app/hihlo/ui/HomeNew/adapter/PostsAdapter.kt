@@ -1099,8 +1099,20 @@ object FeedPlayer {
             .take(2)
             .toList()
 
-        // Every viewport change replaces stale predictions with the next two
-        // videos. The active player is never stopped or cleared here.
+        // Preserve an in-flight prefetch when it is still inside the new
+        // two-item window; otherwise cancel only the inactive slot.
+        val inFlightSlot = pagePrefetchSlot
+        val inFlightUrl = inFlightSlot?.url
+        if (inFlightSlot != null && inFlightUrl != null && inFlightUrl in urls) {
+            pagePrefetchQueue.clear()
+            urls.filter { url ->
+                url != inFlightUrl && slots?.none { it.url == url } != false
+            }.forEach { pagePrefetchQueue.addLast(it) }
+            return
+        }
+
+        // Every viewport change replaces stale predictions. The active player
+        // is never stopped or cleared by this prefetch operation.
         pagePrefetchGeneration++
         pagePrefetchListener?.let { listener ->
             pagePrefetchSlot?.player?.removeListener(listener)
@@ -1117,9 +1129,9 @@ object FeedPlayer {
         pagePrefetchSlot = null
         pagePrefetchQueue.clear()
 
-        urls.asReversed().forEach { url ->
+        urls.forEach { url ->
             val alreadyPrepared = slots?.any { it.url == url } == true
-            if (!alreadyPrepared) pagePrefetchQueue.addFirst(url)
+            if (!alreadyPrepared) pagePrefetchQueue.addLast(url)
         }
         if (pagePrefetchQueue.isEmpty()) return
 
