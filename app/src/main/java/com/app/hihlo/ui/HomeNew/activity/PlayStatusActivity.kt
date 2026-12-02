@@ -571,7 +571,7 @@ class PlayStatusActivity : AppCompatActivity() {
                 .build()
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 // Use the same initial buffer target as the prefetch player for cache reuse.
-                .setBufferDurationsMs(2_000, 8_000, 250, 1_000)
+                .setBufferDurationsMs(2_000, 8_000, 2_000, 2_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
             if (player == null) {
