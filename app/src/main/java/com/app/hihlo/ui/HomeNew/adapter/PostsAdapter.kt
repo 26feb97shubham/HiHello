@@ -1033,7 +1033,10 @@ object FeedPlayer {
                 )
                 .setLoadControl(
                     androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(2_500, 8_000, 2_000, 2_000)
+                        // start after 0.7s of data (was 2s) -> video begins almost immediately
+                        .setBufferDurationsMs(2_500, 10_000, 700, 1_500)
+                        // scrolling back to a video that just left the screen restarts instantly
+                        .setBackBuffer(5_000, true)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
                 )

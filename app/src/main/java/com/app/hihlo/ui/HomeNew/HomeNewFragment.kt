@@ -321,16 +321,46 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         }
     }
 
+    // Autoplay candidate is re-evaluated at most every ~100ms while scrolling (plus a trailing call),
+    // instead of scanning all visible holders on every scroll callback.
+    private var lastActiveVideoCheck = 0L
+    private val activeVideoRunnable = Runnable {
+        lastActiveVideoCheck = android.os.SystemClock.uptimeMillis()
+        if (_binding != null && !isRestoringScroll) updateActiveVideo()
+    }
+
+    private fun scheduleActiveVideoUpdate() {
+        val rv = _binding?.rvPost ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        rv.removeCallbacks(activeVideoRunnable)
+        if (now - lastActiveVideoCheck >= 100L) {
+            lastActiveVideoCheck = now
+            updateActiveVideo()
+        } else {
+            rv.postDelayed(activeVideoRunnable, 100L)
+        }
+    }
+
     private fun setupScrollListener() {
         binding.rvPost.clearOnScrollListeners()
         binding.rvPost.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                super.onScrollStateChanged(recyclerView, newState)
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && !isRestoringScroll) {
+                    // Scroll settled: make sure the most visible video is the one playing.
+                    recyclerView.removeCallbacks(activeVideoRunnable)
+                    lastActiveVideoCheck = android.os.SystemClock.uptimeMillis()
+                    updateActiveVideo()
+                }
+            }
+
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 super.onScrolled(recyclerView, dx, dy)
                 if (isRestoringScroll) return
 
                 val layoutManager = recyclerView.layoutManager as? LinearLayoutManager ?: return
 
-                updateActiveVideo()
+                scheduleActiveVideoUpdate()
 
                 val firstVisible = layoutManager.findFirstVisibleItemPosition()
 
@@ -479,6 +509,16 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     private fun setupRecyclerView() {
         storiesHeaderAdapter = StoriesHeaderAdapter(::getSelectedTheStory)
         binding.rvPost.apply {
+            layoutManager = object : LinearLayoutManager(requireContext()) {
+                override fun calculateExtraLayoutSpace(
+                    state: RecyclerView.State,
+                    extraLayoutSpace: IntArray
+                ) {
+                    // Bind the next row(s) one screen ahead of the scroll direction (Instagram-like smoothness).
+                    extraLayoutSpace[0] = 0
+                    extraLayoutSpace[1] = height
+                }
+            }
             setHasFixedSize(true)
             // Feed rows contain video players and nested media pagers. Disable
             // change animations and keep a small warm holder pool to reduce bind churn.
@@ -1789,6 +1829,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             "HOME onPause -> activeHolder=${activeVideoHolder?.hashCode()}"
         )
 
+        _binding?.rvPost?.removeCallbacks(activeVideoRunnable)
         releaseAllVisibleVideoPlayers()
 
 

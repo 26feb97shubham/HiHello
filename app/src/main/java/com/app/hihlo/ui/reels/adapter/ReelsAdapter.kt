@@ -83,6 +83,23 @@ class ReelAdapter(
         exoPlayer = player
         notifyItemRangeChanged(0, reels.size)
     }
+    /**
+     * Point the adapter at another (pre-prepared) pool player WITHOUT rebinding every item.
+     * Holders remember which player their listener is on, so call order does not matter.
+     */
+    fun swapPlayer(player: ExoPlayer) {
+        exoPlayer = player
+    }
+
+    // Login JSON was parsed from SharedPreferences several times per bind (jank while swiping).
+    private var cachedLogin: LoginResponse? = null
+    private fun login(context: android.content.Context): LoginResponse? {
+        if (cachedLogin == null) {
+            cachedLogin = Preferences.getCustomModelPreference<LoginResponse>(context, LOGIN_DATA)
+        }
+        return cachedLogin
+    }
+
     var adapterPosition: Int = 0
     private val storiesList: MutableList<Story> = mutableListOf()
     private var systemStatusBarHeight = 0
@@ -197,6 +214,7 @@ class ReelAdapter(
                     muteUnmuteIcon.isVisible = false
                     playerView.alpha = 1f
                     hideLoader()
+                    hideThumbnail()
                 }
             }
         }
@@ -209,12 +227,14 @@ class ReelAdapter(
             reelImageView.alpha = 0f
             reelImageView.isVisible = false
             playerView.setKeepContentOnPlayerReset(true)
+            boundIsImage = reel.assetType == "I"
+            boundThumb = if (boundIsImage) null else reel.thumbnail?.trim()?.takeIf { it.isNotEmpty() }
             //RTVariable.REELS_POSITION = adapterPosition
             if (from=="profile"){
 //                addReelButton.alpha = 0.5f
-                if (reel.creatorId== Preferences.getCustomModelPreference<LoginResponse>(userLocation.context, LOGIN_DATA)?.payload?.userId) userLocation.isVisible=false else userLocation.isVisible=true
+                if (reel.creatorId== login(userLocation.context)?.payload?.userId) userLocation.isVisible=false else userLocation.isVisible=true
                 Log.e("LOCATION", "LOCATION>>>${ reel.creator.city}, ${reel.creator.country}")
-                val loginData = Preferences.getCustomModelPreference<LoginResponse>(userLocation.context, LOGIN_DATA)?.payload
+                val loginData = login(userLocation.context)?.payload
                 val isOwnReel = reel.creatorId == loginData?.userId
                 val locStr = listOfNotNull(
                     reel.creator.city?.takeIf { it.isNotBlank() && it != "null" }
@@ -242,7 +262,7 @@ class ReelAdapter(
                 }
             }else{
                 Log.e("LOCATION", "LOCATION>>>${ reel.creator.city}, ${reel.creator.country}")
-                val loginData2 = Preferences.getCustomModelPreference<LoginResponse>(userLocation.context, LOGIN_DATA)?.payload
+                val loginData2 = login(userLocation.context)?.payload
                 val isOwnReel2 = reel.creatorId == loginData2?.userId
                 val locStr2 = listOfNotNull(
                     reel.creator.city?.takeIf { it.isNotBlank() && it != "null" }
@@ -517,6 +537,8 @@ class ReelAdapter(
                     playerView.isVisible = false
                     playerView.alpha = 0f
                     hideLoader()
+                    // Show the cover so a fast swipe never reveals an empty/black page.
+                    if (!boundIsImage) showThumbnail()
                     userDetailsLayout.isVisible = true
                     sideOptionsRecycler.isVisible = true
                 }
@@ -645,14 +667,18 @@ class ReelAdapter(
             }
         }
 
+        private var listenerPlayer: ExoPlayer? = null
+
         fun attachPlayer() {
+            listenerPlayer?.removeListener(playerListener)
+            listenerPlayer = exoPlayer
             playerView.player = exoPlayer
-            exoPlayer.removeListener(playerListener)
             exoPlayer.addListener(playerListener)
         }
 
         fun detachPlayer() {
-            exoPlayer.removeListener(playerListener)
+            listenerPlayer?.removeListener(playerListener)
+            listenerPlayer = null
             playerView.player = null
         }
 
@@ -664,16 +690,41 @@ class ReelAdapter(
             reelProgressBar.setProgressRatio(ratio)
         }
 
+        // Cover image of the bound video reel (null for image reels / no cover from backend).
+        private var boundThumb: String? = null
+        private var boundIsImage = false
+
         fun showThumbnail() {
-            // No poster/thumbnail between clips; PlayerView retains the last decoded frame.
             reelImageView.animate().cancel()
-            reelImageView.setImageDrawable(null)
-            reelImageView.alpha = 0f
-            reelImageView.isVisible = false
+            val thumb = boundThumb
+            // Never put the cover on top of a video that is already showing frames.
+            val videoAlreadyShowing = playerView.player === exoPlayer &&
+                exoPlayer.playbackState == Player.STATE_READY &&
+                bindingAdapterPosition == currentPlayingPosition
+            if (boundIsImage) return
+            if (thumb.isNullOrBlank() || videoAlreadyShowing) {
+                // No poster available: PlayerView retains the last decoded frame.
+                reelImageView.setImageDrawable(null)
+                reelImageView.alpha = 0f
+                reelImageView.isVisible = false
+                playerView.setKeepContentOnPlayerReset(true)
+                return
+            }
+            reelImageView.scaleType = ImageView.ScaleType.CENTER_CROP
+            reelImageView.imageMatrix = android.graphics.Matrix()
+            reelImageView.alpha = 1f
+            reelImageView.isVisible = true
+            Glide.with(itemView.context)
+                .load(thumb)
+                .diskCacheStrategy(DiskCacheStrategy.ALL)
+                .dontAnimate()
+                .centerCrop()
+                .into(reelImageView)
             playerView.setKeepContentOnPlayerReset(true)
         }
 
         fun hideThumbnail() {
+            if (boundIsImage) return
             if (reelImageView.isVisible || reelImageView.alpha > 0f) {
                 reelImageView.animate().cancel()
                 reelImageView.animate()
