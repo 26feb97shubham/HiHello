@@ -33,7 +33,7 @@ import com.bumptech.glide.Glide
 class NewStoryPagerAdapter(
     private val context: Context,
     private val stories: List<Story>,
-    listener: OnStoryActionListener
+    private val listener: OnStoryActionListener
 ) :
     RecyclerView.Adapter<NewStoryPagerAdapter.StoryViewHolder>() {
     private var seekBarHandler: Handler? = null
