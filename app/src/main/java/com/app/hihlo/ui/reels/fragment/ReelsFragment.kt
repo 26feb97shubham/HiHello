@@ -2316,6 +2316,9 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     override fun onDestroyView() {
         stopProgressUpdates()
         if (::exoPlayer.isInitialized) {
+            sharedReelListener?.let { exoPlayer.removeListener(it) }
+            sharedReelListener = null
+            adapter.currentViewHolder?.detachPlayer()
             if (usingSharedFeedPlayer) exoPlayer.pause() else exoPlayer.release()
         }
         super.onDestroyView()
