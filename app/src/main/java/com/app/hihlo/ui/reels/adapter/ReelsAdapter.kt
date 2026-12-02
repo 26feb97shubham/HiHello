@@ -96,8 +96,9 @@ class ReelAdapter(
         }
 
         fun showLoader() {
-            loader.indeterminateDrawable = loader.context.createPinkProgressDrawable(42f)
-            loader.visibility = View.VISIBLE
+            // Keep the server thumbnail visible while prefetched chunks become ready.
+            // Do not flash a spinner over the Reel surface.
+            loader.visibility = View.GONE
         }
 
         fun hideLoader() {
@@ -609,7 +610,7 @@ class ReelAdapter(
         // Image post -> asset_url, video post -> playback_url (falls back to asset_url if HLS isn't ready)
         fun Reel.mediaUrl(): String =
             if (assetType == "I") assetUrl
-            else (playback_url?.takeIf { it.isNotBlank() } ?: assetUrl)
+            else playback_url?.trim().orEmpty()
 
         fun setControlsVisibility(visible: Boolean, animate: Boolean = true) {
             val targetAlpha = if (visible) 1f else 0f
