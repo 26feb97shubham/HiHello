@@ -1094,12 +1094,8 @@ object FeedPlayer {
                         post.media?.any { it.playback_url?.isNotBlank() == true } == true))
             }
             .mapNotNull { post ->
-                // playback_url is the only permitted video source. Media3 caches
-                // the initial HLS segments / progressive byte ranges on demand.
-                val url = post.playback_url?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: post.media?.sortedBy { it.sort_order ?: 0 }
-                        ?.firstNotNullOfOrNull { it.playback_url?.trim()?.takeIf(String::isNotEmpty) }
-                url ?: feedVideoUrlOf(post)
+                // Shared resolver normalizes and prioritizes playback_url values only.
+                feedVideoUrlOf(post)
             }
             .distinct()
             .take(6) // Prefetch a bounded window of upcoming clips, never complete files.
