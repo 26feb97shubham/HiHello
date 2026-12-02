@@ -661,7 +661,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     Player.STATE_READY -> {
                         holder.playerView.alpha = 1f
                         holder.hideLoader()
-                        holder.hideThumbnail()
                         startProgressUpdates()
                     }
 
@@ -680,7 +679,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     val holder = getActiveHolder()
                     holder?.playerView?.alpha = 1f
                     holder?.hideLoader()
-                    holder?.hideThumbnail()
                     startProgressUpdates()
                 }
             }
