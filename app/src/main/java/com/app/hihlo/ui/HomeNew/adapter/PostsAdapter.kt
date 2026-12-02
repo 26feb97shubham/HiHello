@@ -1108,8 +1108,9 @@ object FeedPlayer {
         // New visible-page requests take priority over older queued pages.
         urls.asReversed().forEach { url ->
             val alreadyLoaded = slots?.any { it.url == url } == true
-            val alreadyQueued = pagePrefetchQueue.contains(url)
-            if (!alreadyLoaded && !alreadyQueued) {
+            if (!alreadyLoaded) {
+                // Move a still-pending URL to the front when its surface becomes active.
+                pagePrefetchQueue.remove(url)
                 while (pagePrefetchQueue.size >= 12) pagePrefetchQueue.removeLast()
                 pagePrefetchQueue.addFirst(url)
             }
