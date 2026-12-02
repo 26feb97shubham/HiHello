@@ -123,8 +123,8 @@ class NewStoryPagerAdapter(
                     seekBarElapsedTime = 0L
                     seekBarStartTime = 0L
 
-                    // ✅ Re-start seekbar progress
-                    startSeekBarProgress(storySeekBar, 6000)
+                    // Only the selected page owns the Story timer.
+                    if (playVideo) startSeekBarProgress(storySeekBar, 6000)
                 }
 
                 else {
@@ -260,59 +260,9 @@ class NewStoryPagerAdapter(
     }
 
     override fun onBindViewHolder(holder: StoryViewHolder, position: Int) {
-        val story = stories[position]
-        val binding = holder.binding
-
-        binding.apply {
-            sendButton.isVisible = true
-            sendEditText.isVisible = true
-            seenLayout.isVisible = false
-            deleteButton.isVisible = false
-
-            rightClickArea.bringToFront()
-            leftClickArea.bringToFront()
-            sideOptions.bringToFront()
-            playerView.isClickable=false
-            playerView.setOnClickListener {  }
-            Glide.with(context).load(story.userDetail?.profile_image)
-                .placeholder(R.drawable.profile_placeholder)
-                .error(R.drawable.profile_placeholder)
-                .into(userImage)
-            statusTime.text = CommonUtils.getTimeAgo(story.created_at ?: "")
-            userName.text = story.userDetail?.username
-            userLocation.text = story.userDetail?.city + ", " + (story.userDetail?.country ?: "")
-
-            if (story.asset_type == "I") {
-                // Image story
-                storyImage.isVisible = true
-                playerView.isVisible = false
-                storySeekBar.isVisible = true
-
-                Glide.with(context).load(story.asset_url).into(storyImage)
-
-                stopSeekBar()
-                storySeekBar.progress = 0
-                startSeekBarProgress(storySeekBar, 6000)
-
-            } else {
-                // Video story
-                storyImage.isVisible = false
-                playerView.isVisible = true
-                storySeekBar.isVisible = false
-
-                stopSeekBar()
-                val playbackUrl = story.playback_url
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                if (playVideo && playbackUrl != null) {
-                    setupPlayer(playbackUrl, binding)
-                } else {
-                    playerView.player = null
-                    videoLoader.isVisible = false
-                }
-            }
-        }
-
+        // ViewPager2 binds adjacent pages for smooth swipes. Binding must not
+        // start playback or timers; NewStoryFragment activates only the selected page.
+        holder.bind(stories[position], position, playVideo = false)
     }
 
     fun preloadNextStory(position: Int) {
