@@ -66,12 +66,17 @@ object ReelPlaybackMetrics {
                 val host = loadEventInfo.uri.host ?: return
                 val headers = loadEventInfo.responseHeaders
                 if (headers.isEmpty() || !loggedHosts.add(host)) return
-                fun h(name: String) = headers.entries
+                fun h(name: String): String? = headers.entries
                     .firstOrNull { it.key?.equals(name, ignoreCase = true) == true }
+                    ?.value?.firstOrNull()
+                // HttpURLConnection puts the status line ("HTTP/1.1 206 Partial Content")
+                // under a null key. Looked up via entries: headers[null] does not compile.
+                val statusLine: String? = headers.entries
+                    .firstOrNull { it.key == null }
                     ?.value?.firstOrNull()
                 Log.i(
                     TAG,
-                    "http host=$host status=${headers[null]?.firstOrNull()} " +
+                    "http host=$host status=$statusLine " +
                         "range=${loadEventInfo.dataSpec.position}+${loadEventInfo.dataSpec.length} " +
                         "Accept-Ranges=${h("Accept-Ranges")} Content-Range=${h("Content-Range")} " +
                         "Content-Length=${h("Content-Length")} Content-Type=${h("Content-Type")}"
