@@ -118,6 +118,10 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     private lateinit var reelPool: com.app.hihlo.utils.ReelPlayerPool
     private var reelPlayerListener: Player.Listener? = null
     private var playerErrorRetries = 0
+    // playback_url values that failed with a non-network error (404/403, bad container,
+    // unsupported codec). The reel then falls back to asset_url, like the Story viewer does.
+    private val failedPlaybackUrls = mutableSetOf<String>()
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var isFetchingMore = false
     private lateinit var adapter: ReelAdapter
     private var reelsList: MutableList<Reel> = mutableListOf()
@@ -687,20 +691,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                Log.e("REELS_EXO", "ExoPlayer Error: ${error.message}", error)
-                getActiveHolder()?.hideLoader()
-                // One retry per reel. Before, a broken URL retried in a tight loop, hammering the
-                // network and the main thread.
-                if (playerErrorRetries >= 1) return
-                playerErrorRetries++
-                try {
-                    val pos = exoPlayer.currentPosition
-                    exoPlayer.prepare()
-                    if (pos > 0) exoPlayer.seekTo(pos)
-                    exoPlayer.play()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+                Log.e("REELS_EXO", "ExoPlayer Error ${error.errorCodeName}: ${error.message}", error)
+                handleReelPlayerError(error)
             }
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -927,6 +919,12 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
             override fun onPageScrollStateChanged(state: Int) {
                 super.onPageScrollStateChanged(state)
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    prefetchBeyondPool(binding.viewPager.currentItem)
+                } else if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+                    // User is moving on: stop warming the cache for a reel they may skip.
+                    com.app.hihlo.utils.ReelCachePrefetcher.cancel()
+                }
                 if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
                     if (::commentsBottomSheetFragment.isInitialized && commentsBottomSheetFragment.isAdded && commentsBottomSheetFragment.isVisible) {
                         try {
@@ -999,9 +997,12 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     }
                 }
 
-                // Pool already keeps current+1 / current-1 prepared; warm the disk cache for the
-                // next two reels after that, without creating any extra player or decoder.
-                prefetchBeyondPool(position)
+                preloadCovers(position)
+                // Pool already keeps current+1 / current-1 prepared. Reels +2 / +3 are
+                // warmed in onPageScrollStateChanged(IDLE), so fast flings start no downloads.
+                if (binding.viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
+                    prefetchBeyondPool(position)
+                }
 
                 val reel = adapter.getReel(position) ?: currentReelsList.getOrNull(position) ?: return
                 RTVariable.REELS_POSITION = position
@@ -1316,7 +1317,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         // Prefer the CDN playback URL, but support API records that only include asset_url.
         val url = sequenceOf(reel.playback_url, reel.assetUrl)
             .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
-            .firstOrNull()
+            .firstOrNull { it !in failedPlaybackUrls }
             ?: return null
 
         return when {
@@ -1344,15 +1345,147 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     private fun activateReelPlayer(position: Int) {
         if (!::reelPool.isInitialized) return
         reelPool.updateWindow(position, currentReelsList.size, ::reelVideoUrl)
-        reelPool.playerFor(position)?.let { swapReelPlayer(it) }
+        reelPool.playerFor(position)?.let {
+            if (it !== exoPlayer) com.app.hihlo.utils.ReelPlaybackMetrics.markActivated(it)
+            // A neighbour that failed while preloading (e.g. a dropped connection) gets
+            // another go now that it is the visible reel; cached bytes are reused.
+            if (it.playerError != null) it.prepare()
+            swapReelPlayer(it)
+        }
         // Put the prepared next / previous players on their pages (first frame visible on swipe).
         if (::adapter.isInitialized) adapter.syncPoolPlayers()
     }
 
-    /** Warm the disk cache for the 2 reels after the pool window (current + 1). No decoders. */
+    /**
+     * Cache the first seconds of reels +2 and +3 (the pool already covers +1). Called only when
+     * scrolling has stopped; ReelCachePrefetcher decides how many / how much from the network
+     * (Wi-Fi: 2 reels, ~4 s each; mobile: 1 reel, ~2 s; Data Saver / low RAM: none).
+     */
     private fun prefetchBeyondPool(position: Int) {
-        val urls = ((position + 2)..(position + 3)).mapNotNull { reelVideoUrl(it) }
+        val urls = listOfNotNull(reelVideoUrl(position + 2), reelVideoUrl(position + 3))
         com.app.hihlo.utils.ReelCachePrefetcher.prefetch(requireContext(), urls)
+    }
+
+    /**
+     * Instagram shows the cover of the next reels instantly. Warm Glide's caches for the covers
+     * of the next 3 reels at the page size, with the same options ReelViewHolder.showThumbnail
+     * uses, so the cover is decoded from cache instead of downloaded when the page appears.
+     * Covers are small, so this runs on every page change (also during fast flings).
+     */
+    private fun preloadCovers(position: Int) {
+        val ctx = context ?: return
+        val w = binding.viewPager.width
+        val h = binding.viewPager.height
+        if (w <= 0 || h <= 0) return
+        for (i in (position + 1)..(position + 3)) {
+            val reel = currentReelsList.getOrNull(i) ?: continue
+            if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) continue
+            val thumb = reel.thumbnail?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            Glide.with(ctx)
+                .load(thumb)
+                .diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
+                .dontAnimate()
+                .centerCrop()
+                .preload(w, h)
+        }
+    }
+
+    /**
+     * Error policy for the visible reel:
+     *  - network errors (offline, timeout, network switch): keep the cover and the loader and
+     *    wait for the network callback, which re-prepares from the same position. Media3 has
+     *    already retried the load a few times with back-off before reporting the error.
+     *  - HTTP 4xx (expired / missing URL), bad container, unsupported codec: switch once from
+     *    playback_url to asset_url when they differ; otherwise stop and leave the cover visible.
+     *  - anything else: one immediate retry (never a loop).
+     */
+    private fun handleReelPlayerError(error: androidx.media3.common.PlaybackException) {
+        if (!::adapter.isInitialized || view == null) return
+        val position = binding.viewPager.currentItem
+        val holder = adapter.currentViewHolder
+        val code = error.errorCode
+        val isNetwork = code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+            code == androidx.media3.common.PlaybackException.ERROR_CODE_TIMEOUT
+        val isBadSource = code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+            code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+            code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE ||
+            code in 3000..3999 || // parsing: malformed / unsupported container, bad manifest
+            code in 4000..4999    // decoding: unsupported codec, decoder init failed
+
+        when {
+            isNetwork -> {
+                holder?.showThumbnail()
+                holder?.showLoader()
+                // Offline: networkCallback.onAvailable -> reelPool.recoverFailed().
+                // Still "online" (weak signal, slow CDN): try again after a pause, at most 3 times.
+                if (playerErrorRetries < 3) {
+                    playerErrorRetries++
+                    val delayMs = 2_000L * playerErrorRetries
+                    view?.postDelayed({
+                        if (::reelPool.isInitialized && view != null) reelPool.recoverFailed()
+                    }, delayMs)
+                }
+            }
+            isBadSource -> {
+                val reel = currentReelsList.getOrNull(position)
+                val playback = reel?.playback_url?.trim()?.takeIf { it.isNotEmpty() }
+                val asset = reel?.assetUrl?.trim()?.takeIf { it.isNotEmpty() }
+                if (playback != null && asset != null && playback != asset &&
+                    failedPlaybackUrls.add(playback)
+                ) {
+                    Log.w("REELS_EXO", "playback_url failed, falling back to asset_url")
+                    activateReelPlayer(position) // reelVideoUrl now returns asset_url
+                    adapter.currentViewHolder?.let { adapter.showAsCurrent(it) }
+                    exoPlayer.playWhenReady = isResumed && !UserDataManager.isPaused(requireContext())
+                } else {
+                    holder?.hideLoader()
+                    holder?.showThumbnail()
+                }
+            }
+            playerErrorRetries < 1 -> {
+                playerErrorRetries++
+                exoPlayer.prepare()
+            }
+            else -> {
+                holder?.hideLoader()
+                holder?.showThumbnail()
+            }
+        }
+    }
+
+    /** Re-prepare failed players when a network comes back (offline -> online, Wi-Fi <-> mobile). */
+    private fun registerNetworkRecovery() {
+        if (networkCallback != null) return
+        val cm = requireContext().getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                // Binder thread -> main thread.
+                view?.post {
+                    if (::reelPool.isInitialized && reelPool.recoverFailed() > 0) {
+                        Log.i("REELS_EXO", "network back, re-preparing failed reels")
+                    }
+                }
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (e: Exception) {
+            Log.w("REELS_EXO", "network callback not registered", e)
+        }
+    }
+
+    private fun unregisterNetworkRecovery() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            requireContext().getSystemService(android.net.ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.w("REELS_EXO", "network callback not unregistered", e)
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -2323,13 +2456,33 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         }
         if (::reelPool.isInitialized) reelPool.pauseAll()
         com.app.hihlo.utils.ReelCachePrefetcher.cancel()
+        if (::reelPool.isInitialized) {
+            com.app.hihlo.utils.ReelPlaybackMetrics.logSummary(reelPool.cacheSpaceBytes())
+        }
         val position = binding.viewPager.currentItem
         UserDataManager.setReelsPosition(requireContext(), position)
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        registerNetworkRecovery()
+    }
+
+    override fun onStop() {
+        unregisterNetworkRecovery()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
         stopProgressUpdates()
+        com.app.hihlo.utils.ReelCachePrefetcher.cancel()
+        if (::adapter.isInitialized) {
+            // Take the players off every page and drop the pool lookup, so no view or released
+            // player is kept alive by the adapter after the view is gone.
+            adapter.releasePoolPlayers()
+            adapter.poolPlayerFor = null
+        }
         if (::reelPool.isInitialized) {
             reelPool.release()   // releases all 3 pooled players
         }

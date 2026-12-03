@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.TrackGroupArray
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 
 /**
@@ -69,10 +71,20 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
     private val app = context.applicationContext
     private val dataSourceFactory = VideoCacheManager.buildCacheDataSource(app)
 
-    // Shared, so every player benefits from the same bandwidth estimate.
-    private val bandwidthMeter = DefaultBandwidthMeter.Builder(app)
-        .setInitialBitrateEstimate(1_500_000L)
-        .build()
+    // Process-wide meter: the estimate survives leaving and re-opening Reels, and its first
+    // guess comes from Media3's per-country / per-network-type tables (2G..5G, Wi-Fi) instead
+    // of a fixed 1.5 Mbps. ReelCachePrefetcher reads the same estimate to pick an HLS variant.
+    private val bandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(app)
+
+    // Instagram-style ABR for HLS playback_urls: start at the variant the network can carry
+    // (70 % of the estimate), step UP after 2.5 s of good throughput instead of Media3's 10 s
+    // default (reels are short), step down quickly when the network drops.
+    private val trackSelectionFactory = AdaptiveTrackSelection.Factory(
+        /* minDurationForQualityIncreaseMs= */ 2_500,
+        /* maxDurationForQualityDecreaseMs= */ 15_000,
+        /* minDurationToRetainAfterDiscardMs= */ 15_000,
+        /* bandwidthFraction= */ 0.7f
+    )
 
     private val slots: List<Slot> = List(poolSize) {
         val loadControl = ReelLoadControl(createDefaultLoadControl())
@@ -81,8 +93,8 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
 
     private fun createDefaultLoadControl(): DefaultLoadControl =
         DefaultLoadControl.Builder()
-            // min, max, playback start, rebuffer start
-            .setBufferDurationsMs(2_500, 10_000, 500, 1_500)
+            // min, max, playback start (0.5 s like Instagram's fast start), rebuffer start
+            .setBufferDurationsMs(2_500, 10_000, 500, 1_000)
             // keep a little already-played data so REPEAT_MODE_ONE loops / swipe-back are instant
             .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -91,6 +103,8 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
     private fun createPlayer(loadControl: LoadControl): ExoPlayer {
         return ExoPlayer.Builder(app)
             .setBandwidthMeter(bandwidthMeter)
+            // DefaultTrackSelector(context, ...) also limits video to the phone's screen size.
+            .setTrackSelector(DefaultTrackSelector(app, trackSelectionFactory))
             .setLoadControl(loadControl)
             .build()
             .apply {
@@ -100,6 +114,7 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
                     .buildUpon()
                     .setMaxVideoBitrate(2_500_000)
                     .build()
+                ReelPlaybackMetrics.attach(this)
             }
     }
 
@@ -145,6 +160,26 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
 
     /** URL currently loaded for [index], or null. Lets a page tell if its player got new media. */
     fun urlFor(index: Int): String? = slots.firstOrNull { it.index == index }?.url
+
+    /**
+     * Re-prepare every pooled player that stopped on an error (e.g. the network dropped while it
+     * was loading). prepare() resumes from the same position and reuses whatever is already in
+     * the disk cache, so only the missing ranges are fetched again.
+     * @return how many players were restarted.
+     */
+    fun recoverFailed(): Int {
+        var count = 0
+        slots.forEach { slot ->
+            if (slot.index >= 0 && slot.player.playerError != null) {
+                slot.player.prepare()
+                count++
+            }
+        }
+        return count
+    }
+
+    /** Bytes currently held in the shared video disk cache (for debug metrics). */
+    fun cacheSpaceBytes(): Long = VideoCacheManager.getCache(app).cacheSpace
 
     fun pauseAll() {
         slots.forEach { it.player.playWhenReady = false }
