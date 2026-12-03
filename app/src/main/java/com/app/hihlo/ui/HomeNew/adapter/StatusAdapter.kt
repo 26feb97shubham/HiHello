@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.view.Gravity
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.app.hihlo.R
 import com.app.hihlo.databinding.AdapterStoriesRecyclerBinding
@@ -167,6 +168,7 @@ class StatusAdapter(
             // percentage reads clearly; show it sharp again once the upload ends.
             val avatarRequest = Glide.with(holder.binding.root.context)
                 .load(item.userDetail.profile_image)
+                .override(avatarPx(holder))
                 .placeholder(R.drawable.profile_placeholder)
                 .error(R.drawable.profile_placeholder)
             if (isUploading) {
@@ -213,6 +215,7 @@ class StatusAdapter(
 
             Glide.with(holder.binding.root.context)
                 .load(item.userDetail.profile_image)
+                .override(avatarPx(holder))
                 .placeholder(R.drawable.profile_placeholder)
                 .error(R.drawable.profile_placeholder)
                 .into(holder.binding.otherStoryImageview)
@@ -229,10 +232,6 @@ class StatusAdapter(
                     story.is_seen == 1
                 }
 
-            Log.e(
-                "IS_SEEN",
-                "User: ${item.userDetail.name} | ALL_SEEN = $isAllStoriesSeen"
-            )
 
             // =====================================================
             // BORDER SET
@@ -319,20 +318,50 @@ class StatusAdapter(
     // =============================================================
     // UPDATE STORIES
     // =============================================================
-    @SuppressLint("NotifyDataSetChanged")
     fun updateStories(storiesList: List<StoryUser>) {
-
-        Log.e(
-            "STATUS_ADAPTER",
-            "updateStories size = ${storiesList.size}"
-        )
-
-        // Keep the active upload indicator visible when the stories API refreshes
-        // and replaces the list while an upload is still running.
+        // The stories API refreshes often (after each story view, upload or delete). Rebinding
+        // every avatar each time reloaded all images and made the row blink; only rows whose
+        // user, photo, name or seen state changed are rebound now. The active upload indicator
+        // is kept because uploadProgress lives outside the list.
+        val old = list.map(::snapshotOf)
+        val new = storiesList.map(::snapshotOf)
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = new.size
+            override fun areItemsTheSame(o: Int, n: Int) =
+                // Position 0 is always "my story", whatever user id it carries.
+                (o == 0 && n == 0) || (o != 0 && n != 0 && old[o].userId == new[n].userId)
+            override fun areContentsTheSame(o: Int, n: Int) = old[o] == new[n]
+        })
         list.clear()
         list.addAll(storiesList)
+        diff.dispatchUpdatesTo(this)
+    }
 
-        notifyDataSetChanged()
+    private data class Snapshot(
+        val userId: Int,
+        val image: String?,
+        val name: String?,
+        val uploaded: Boolean,
+        val storyCount: Int,
+        val allSeen: Boolean,
+    )
+
+    private fun snapshotOf(item: StoryUser) = Snapshot(
+        userId = item.user_id,
+        image = item.userDetail.profile_image,
+        name = item.userDetail.name,
+        uploaded = item.isStoriesUploaded,
+        storyCount = item.stories.size,
+        allSeen = item.stories.all { it.is_seen == 1 },
+    )
+
+    private var avatarSizePx = 0
+    private fun avatarPx(holder: ViewHolder): Int {
+        if (avatarSizePx == 0) {
+            avatarSizePx = (74 * holder.binding.root.resources.displayMetrics.density).toInt()
+        }
+        return avatarSizePx
     }
 
     private companion object {

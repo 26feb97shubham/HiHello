@@ -83,35 +83,93 @@ class PostsAdapter(
     }
 
     /**
-     * Warm only lightweight preview images for the first few feed rows.
-     * Full-resolution media is requested when its row is actually bound.
+     * Warm the next rows' media before they are bound, with the exact same Glide request
+     * (model, size, transformation) that bind() uses, so the row finds its bitmap in the
+     * memory cache and draws on its first frame instead of flashing a placeholder.
+     * Carousels are only downloaded to the disk cache because their page size is decided
+     * by the ViewPager at layout time. Positions are local to this adapter.
      */
-    private fun preloadFeedPreviews(posts: List<Post>) {
+    private var lastPreloadedUntil = -1
+
+    fun preloadAhead(fromPosition: Int, count: Int = 3) {
         val ctx = appContext ?: return
-        val width = (ctx.resources.displayMetrics.widthPixels * 0.75f).toInt().coerceAtLeast(320)
-        val height = (width * 1.25f).toInt()
-        posts.asSequence()
-            .filter { post ->
-                post.asset_type?.uppercase() != "V" &&
-                    post.asset_type?.uppercase() != "H" &&
-                    post.media?.none { !it.playback_url.isNullOrBlank() } != false
+        val list = differ.currentList
+        if (list.isEmpty()) return
+        val start = fromPosition.coerceAtLeast(0)
+        val endExclusive = (start + count).coerceAtMost(list.size)
+        // Rows up to lastPreloadedUntil were already requested; never queue them twice.
+        if (endExclusive - 1 <= lastPreloadedUntil) return
+        val screenWidth = ctx.resources.displayMetrics.widthPixels
+        for (i in maxOf(start, lastPreloadedUntil + 1) until endExclusive) {
+            val post = list[i]
+            val height = mediaHeightOf(post, screenWidth)
+            val mediaUrls = getMediaUrls(post)
+            when {
+                post.asset_type?.uppercase() == "V" -> {
+                    val previewUrl = thumbnailUrlOf(post) ?: continue
+                    videoCoverRequest(Glide.with(ctx), previewUrl, screenWidth, height).preload()
+                }
+                mediaUrls.size > 1 -> mediaUrls.take(2).forEach { raw ->
+                    val url = normalizeMediaUrl(raw) ?: return@forEach
+                    Glide.with(ctx).downloadOnly().load(url).priority(Priority.LOW).preload()
+                }
+                else -> singleImageRequest(Glide.with(ctx), post, mediaUrls, screenWidth, height)
+                    ?.priority(Priority.LOW)
+                    ?.preload()
             }
-            .take(6)
-            .mapNotNull { post ->
-                post.media?.sortedBy { it.sort_order ?: 0 }?.firstOrNull()?.thumbnail_url
-                    ?.takeIf { it.isNotBlank() }
-                    ?: post.thumbnail?.takeIf { it.isNotBlank() }
-            }
-            .distinct()
-            .forEach { raw ->
-                val url = normalizeMediaUrl(raw) ?: return@forEach
-                Glide.with(ctx)
-                    .load(url)
-                    .override(width, height)
+        }
+        lastPreloadedUntil = maxOf(lastPreloadedUntil, endExclusive - 1)
+    }
+
+    /** Height of the media box for a post; the same value bind() and preloading use. */
+    private fun mediaHeightOf(post: Post, width: Int): Int = when (post.post_height_size) {
+        1 -> width
+        2 -> width * 5 / 4
+        3 -> width * 4 / 3
+        4 -> width * 3 / 4
+        else -> width
+    }
+
+    private fun videoCoverRequest(
+        glide: com.bumptech.glide.RequestManager,
+        previewUrl: Any,
+        screenWidth: Int,
+        mediaHeight: Int,
+    ) = glide.load(previewUrl)
+        .override(screenWidth.coerceAtMost(1440), mediaHeight.coerceAtLeast(1))
+        .diskCacheStrategy(DiskCacheStrategy.ALL)
+        .dontAnimate()
+        .centerCrop()
+
+    private fun singleImageRequest(
+        glide: com.bumptech.glide.RequestManager,
+        post: Post,
+        mediaUrls: List<String>,
+        screenWidth: Int,
+        mediaHeight: Int,
+    ): com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable>? {
+        val rawImgUrl = mediaUrls.firstOrNull() ?: post.thumbnail ?: post.asset_url
+        val imgUrl = normalizeMediaUrl(rawImgUrl) ?: return null
+        val previewUrl = thumbnailUrlOf(post)
+        val fullRequest = glide
+            .load(imgUrl)
+            .override(screenWidth.coerceAtMost(1440), mediaHeight.coerceAtMost(1800))
+            .error(R.drawable.app_logo)
+            .priority(Priority.HIGH)
+            .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .fitCenter()
+        return if (!previewUrl.isNullOrBlank() && previewUrl != imgUrl) {
+            fullRequest.thumbnail(
+                glide
+                    .load(previewUrl)
+                    .override(screenWidth.coerceAtMost(720), mediaHeight.coerceAtMost(900))
                     .diskCacheStrategy(DiskCacheStrategy.DATA)
-                    .priority(Priority.HIGH)
-                    .preload()
-            }
+                    .priority(Priority.IMMEDIATE)
+                    .dontAnimate()
+            )
+        } else {
+            fullRequest.dontAnimate()
+        }
     }
 
     private fun normalizeMediaUrl(raw: String?): String? {
@@ -151,6 +209,10 @@ class PostsAdapter(
     companion object {
         private const val TYPE_POST = 0
         private const val TYPE_LOADING = 1
+        /** Like/comment/follow state changed: update counters and buttons only, keep the media. */
+        private const val PAYLOAD_STATE = "STATE_UPDATE"
+        private const val PAYLOAD_STORY = "STORY_UPDATE"
+        private const val AVATAR_PX = 120
     }
 
     init {
@@ -190,6 +252,13 @@ class PostsAdapter(
                     old.commentsCount == new.commentsCount &&
                     old.isLiked == new.isLiked &&
                     old.is_follow == new.is_follow
+
+        // Same post, only counters/like/follow changed: rebind those views only, so a
+        // refresh never reloads the image, resets the video cover or rebuilds the carousel.
+        override fun getChangePayload(old: Post, new: Post): Any? =
+            if (old.id == new.id && getMediaUrls(old) == getMediaUrls(new) &&
+                old.asset_type == new.asset_type && old.caption == new.caption
+            ) PAYLOAD_STATE else null
     })
 
     private val postsList: List<Post> get() = differ.currentList
@@ -229,8 +298,8 @@ class PostsAdapter(
         my_storiesList.addAll(my_story)
         storiesList.addAll(stories_List)
         val uniquePosts = newPosts.distinctBy { it.id }
-        differ.submitList(uniquePosts)
-        preloadFeedPreviews(uniquePosts)
+        lastPreloadedUntil = -1
+        differ.submitList(uniquePosts) { preloadAhead(0, 3) }
         prebufferFirstVideo(uniquePosts)
     }
 
@@ -244,16 +313,15 @@ class PostsAdapter(
         my_storiesList.addAll(my_story)
         storiesList.addAll(stories_List)
         differ.submitList(merged)
-        preloadFeedPreviews(uniqueMorePosts)
         prebufferFirstVideo(uniqueMorePosts)
     }
 
     fun updateStories(newStories: List<Story>) {
         storiesList.clear()
         storiesList.addAll(newStories)
+        val usersWithStory = storiesList.mapTo(HashSet()) { it.user_id }
         differ.currentList.forEachIndexed { index, post ->
-            val hasStory = storiesList.any { it.user_id == post.user_id }
-            if (hasStory) notifyItemChanged(index, "STORY_UPDATE")
+            if (post.user_id in usersWithStory) notifyItemChanged(index, PAYLOAD_STORY)
         }
     }
 
@@ -295,10 +363,12 @@ class PostsAdapter(
         payloads: MutableList<Any>,
     ) {
         if (holder is PostViewHolder && position < postsList.size) {
-            if (payloads.isNotEmpty() && payloads.contains("STORY_UPDATE")) {
-                holder.updateStoryUI(postsList[position])
+            val post = postsList[position]
+            if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_STORY || it == PAYLOAD_STATE }) {
+                if (PAYLOAD_STORY in payloads) holder.updateStoryUI(post)
+                if (PAYLOAD_STATE in payloads) holder.bindState(post)
             } else {
-                holder.bind(postsList[position])
+                holder.bind(post)
             }
         }
     }
@@ -306,19 +376,21 @@ class PostsAdapter(
     class LoadingViewHolder(view: View, val spinner: CustomRefreshHeader) : RecyclerView.ViewHolder(view)
 
     fun updateFollow(position: Int, isAlreadyFollowed: Int) {
+        if (position !in postsList.indices) return
         postsList[position].is_follow = isAlreadyFollowed
-        notifyItemChanged(position)
+        notifyItemChanged(position, PAYLOAD_STATE)
     }
 
     fun updateCover(position: Int, isCover: String) {
+        if (position !in postsList.indices) return
         postsList[position].is_cover = isCover
-        notifyItemChanged(position)
+        notifyItemChanged(position, PAYLOAD_STATE)
     }
 
     fun updateCommentCount(position: Int) {
         if (position in postsList.indices) {
             postsList[position].commentsCount = postsList[position].commentsCount?.plus(1)
-            notifyItemChanged(position)
+            notifyItemChanged(position, PAYLOAD_STATE)
         }
     }
 
@@ -575,20 +647,17 @@ class PostsAdapter(
             binding.postImage.alpha = 1f
             binding.postImage.visibility = View.VISIBLE
 
-            val previewUrl = thumbnailUrlOf(post)
-            val width = binding.root.context.resources.displayMetrics.widthPixels
-                .coerceAtMost(1440)
-            val height = binding.postMediaContainer.height.takeIf { it > 0 }
-                ?: (width * 1.25f).toInt()
-
-            Glide.with(binding.root)
-                .load(previewUrl ?: R.drawable.app_logo)
-                .override(width, height.coerceAtLeast(1))
+            // Same size as preloadAhead() so the cover comes from the memory cache.
+            // (The container height of a recycled row may still be the previous post's.)
+            val screenWidth = binding.root.context.resources.displayMetrics.widthPixels
+            videoCoverRequest(
+                Glide.with(binding.root),
+                thumbnailUrlOf(post) ?: R.drawable.app_logo,
+                screenWidth,
+                mediaHeightOf(post, screenWidth)
+            )
                 .placeholder(R.drawable.app_logo)
                 .error(R.drawable.app_logo)
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .dontAnimate()
-                .centerCrop()
                 .into(binding.postImage)
         }
 
@@ -778,26 +847,14 @@ class PostsAdapter(
                     }
                     verifiedNameTick.isVisible = it.is_creator == 1
                 }
-                val user = myUsername(root.context)
-                if (post.creatorDetail?.username == user) {
-                    followButtonLayout.isVisible = false
-                } else {
-                    if (post.is_follow != 1) {
-                        followButtonLayout.isVisible = true
-                        followButtonImage.setImageResource(R.drawable.ic_follow_user)
-                    } else {
-                        followButtonImage.setImageResource(R.drawable.ic_following_user)
-                        followButtonLayout.isVisible = true
-                    }
-                }
-                giftImage.isVisible = post.creatorDetail?.username != user
+                bindFollow(post)
                 when (post.creatorDetail?.user_live_status) {
                     "1" -> onlineStatusImage.setImageResource(R.drawable.online_status_green)
                     "2", "3" -> onlineStatusImage.setImageResource(R.drawable.offline_status_red)
                 }
                 Glide.with(root.context)
                     .load(post.creatorDetail?.profile_image)
-                    .override(120, 120)
+                    .override(AVATAR_PX, AVATAR_PX)
                     .placeholder(R.drawable.profile_placeholder)
                     .error(R.drawable.profile_placeholder)
                     .priority(Priority.LOW)
@@ -805,13 +862,7 @@ class PostsAdapter(
                     .into(userImage)
 
                 val width = root.context.resources.displayMetrics.widthPixels
-                val calculatedHeight = when (post.post_height_size) {
-                    1 -> width
-                    2 -> width * 5 / 4
-                    3 -> width * 4 / 3
-                    4 -> width * 3 / 4
-                    else -> width
-                }
+                val calculatedHeight = mediaHeightOf(post, width)
                 val mediaLp = postMediaContainer.layoutParams
                 if (mediaLp.height != calculatedHeight) {
                     mediaLp.height = calculatedHeight
@@ -883,31 +934,15 @@ class PostsAdapter(
                         postDotIndicator.visibility = View.GONE
                         postImage.visibility = View.VISIBLE
 
-                        val rawImgUrl = mediaUrls.firstOrNull() ?: post.thumbnail ?: post.asset_url
-                        val imgUrl = normalizeMediaUrl(rawImgUrl)
-                        val previewUrl = thumbnailUrlOf(post)
-
-                        val fullRequest = Glide.with(root.context)
-                            .load(imgUrl)
-                            .override(width.coerceAtMost(1440), calculatedHeight.coerceAtMost(1800))
-                            .error(R.drawable.app_logo)
-                            .priority(Priority.HIGH)
-                            .diskCacheStrategy(DiskCacheStrategy.ALL)
-                            .fitCenter()
-
-                        if (!previewUrl.isNullOrBlank() && previewUrl != imgUrl) {
-                            fullRequest.thumbnail(
-                                Glide.with(root.context)
-                                    .load(previewUrl)
-                                    .override(width.coerceAtMost(720), calculatedHeight.coerceAtMost(900))
-                                    .diskCacheStrategy(DiskCacheStrategy.DATA)
-                                    .priority(Priority.IMMEDIATE)
-                                    .dontAnimate()
-                            )
+                        val request = singleImageRequest(
+                            Glide.with(root.context), post, mediaUrls, width, calculatedHeight
+                        )
+                        if (request != null) {
+                            request.into(postImage)
                         } else {
-                            fullRequest.dontAnimate()
+                            Glide.with(root.context).clear(postImage)
+                            postImage.setImageResource(R.drawable.app_logo)
                         }
-                        fullRequest.into(postImage)
                     }
                 }
 
@@ -921,13 +956,7 @@ class PostsAdapter(
                         userImageCardView.setPadding(0, 0, 0, 0)
                         root.context.resources.getDrawable(R.drawable.gredient_circle_transparent, null)
                     }
-                likesCount.text = RTVariable.formatCount(post.likesCount ?: 0)
-                commentsCount.text = RTVariable.formatCount(post.commentsCount ?: 0)
-                likeImage.setImageResource(
-                    if (post.isLiked == 1) R.drawable.ic_heart_filled_pink else R.drawable.ic_heart_outline_white
-                )
-                likeImage.drawable?.mutate()?.alpha = 255
-                likeImage.alpha = 1f
+                bindCounters(post)
 
                 if (!post.caption?.trim().isNullOrEmpty()) {
                     val fullText = post.caption
@@ -992,6 +1021,35 @@ class PostsAdapter(
                     binding.captionContainer.visibility = View.GONE
                 }
             }
+        }
+
+        /** Partial rebind for like/comment/follow changes; leaves media and caption alone. */
+        fun bindState(post: Post) {
+            bindFollow(post)
+            bindCounters(post)
+        }
+
+        private fun bindFollow(post: Post) = with(binding) {
+            val user = myUsername(root.context)
+            if (post.creatorDetail?.username == user) {
+                followButtonLayout.isVisible = false
+            } else {
+                followButtonImage.setImageResource(
+                    if (post.is_follow != 1) R.drawable.ic_follow_user else R.drawable.ic_following_user
+                )
+                followButtonLayout.isVisible = true
+            }
+            giftImage.isVisible = post.creatorDetail?.username != user
+        }
+
+        private fun bindCounters(post: Post) = with(binding) {
+            likesCount.text = RTVariable.formatCount(post.likesCount ?: 0)
+            commentsCount.text = RTVariable.formatCount(post.commentsCount ?: 0)
+            likeImage.setImageResource(
+                if (post.isLiked == 1) R.drawable.ic_heart_filled_pink else R.drawable.ic_heart_outline_white
+            )
+            likeImage.drawable?.mutate()?.alpha = 255
+            likeImage.alpha = 1f
         }
 
         fun showDoubleTapHeart(tapX: Float = -1f, tapY: Float = -1f) {

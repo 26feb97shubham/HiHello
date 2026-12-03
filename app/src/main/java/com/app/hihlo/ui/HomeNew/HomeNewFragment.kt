@@ -356,10 +356,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             )?.payload?.authToken, "0"
                         )
                     }
-                    Log.e(
-                        "RTVariable.IS_STATUS_VIEWER_ACTIVATED",
-                        "RTVariable.IS_STATUS_VIEWER_ACTIVATED>>> " + RTVariable.IS_STATUS_VIEWER_ACTIVATED
-                    )
                     if (RTVariable.IS_STATUS_VIEWER_ACTIVATED) {
                         RTVariable.IS_STATUS_VIEWER_ACTIVATED = false
                         //viewModel5.hitStatusDataApi("Bearer "+ Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken, "0")
@@ -487,6 +483,10 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
                 val totalItemCount = layoutManager.itemCount
                 val lastVisibleItem = layoutManager.findLastVisibleItemPosition()
+                if (dy > 0 && lastVisibleItem != RecyclerView.NO_POSITION) {
+                    // Warm the media of the next rows (feed positions exclude the stories header).
+                    postAdapter.preloadAhead(lastVisibleItem + 1 - storiesHeaderAdapter.itemCount, 3)
+                }
                 if (!isLoadingMore && viewModel.hasNextPage && totalItemCount > 0 && lastVisibleItem >= totalItemCount - 4) {
                     isLoadingMore = true
                     viewModel.currentPage++
@@ -626,9 +626,12 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                     state: RecyclerView.State,
                     extraLayoutSpace: IntArray
                 ) {
-                    // Bind the next row(s) one screen ahead of the scroll direction (Instagram-like smoothness).
+                    // While scrolling, lay out half a screen ahead so the next row is bound
+                    // before it is visible. The first layout gets no extra space: binding a
+                    // whole second screen of rows there only delays the first frame. Images for
+                    // rows further ahead are preloaded by PostsAdapter.preloadAhead().
                     extraLayoutSpace[0] = 0
-                    extraLayoutSpace[1] = height
+                    extraLayoutSpace[1] = if (childCount == 0) 0 else height / 2
                 }
             }
             setHasFixedSize(true)
@@ -1094,11 +1097,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                     statusListGlobal = response.payload
                     RTVariable.statusListGlobal = statusListGlobal
                     prebufferStoryPage(statusListGlobal)
-                    viewLifecycleOwner.lifecycleScope.launch {
-                        delay(1000)
-                        if (!isAdded || _binding == null) return@launch
-                        storiesHeaderAdapter.updateStories(statusListGlobal)
-                    }
+                    if (isAdded && _binding != null) storiesHeaderAdapter.updateStories(statusListGlobal)
                 } else {
                     Toast.makeText(
                         requireContext(),
@@ -1199,11 +1198,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 }
             }, 500)
 
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                if (isAdded) {
-                    viewModel5.hitStatusDataApi(token, "0")
-                }
-            }, 1000)
+            // Stories are a small JSON list: request them together with the feed so the
+            // stories row fills in with the first page instead of a second later.
+            viewModel5.hitStatusDataApi(token, "0")
         }
     }
 
@@ -1335,7 +1332,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 Status.SUCCESS -> {
                     postAdapter.showLoadingFooter(false)
                     binding.progressBar.visibility = View.GONE
-                    Log.e("TAG", "HomeLiveData success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             if (it.data.payload.unreadNotificationCount == 0) {
@@ -1359,7 +1355,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                             val currentLogin = Preferences.getCustomModelPreference<LoginResponse>(
                                 requireContext(), LOGIN_DATA
                             )
-                            if (currentLogin?.payload != null && it.data.payload.myProfile.isCreator != 0) {
+                            if (currentLogin?.payload != null && it.data.payload.myProfile.isCreator != 0 &&
+                                currentLogin.payload.isCreator != it.data.payload.myProfile.isCreator
+                            ) {
                                 currentLogin.payload.isCreator = it.data.payload.myProfile.isCreator
                                 Preferences.setCustomModelPreference(
                                     requireContext(),
@@ -1480,7 +1478,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         addReelViewModel.getAddStoryLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Add story success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1 && it.data.code == 200) {
                         // Keep the completed ring visible briefly; the refreshed story list
                         // replaces it with the normal live-story ring and enables viewing.
@@ -1581,7 +1578,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel2.getLikeReelLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Post like success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
 //                            Toast.makeText(requireContext(), it.data.message, Toast.LENGTH_SHORT).show()
@@ -1712,7 +1708,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel2.getPostCommentLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Reel home post comment success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             isCommentPosted = true
@@ -1747,7 +1742,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel2.getReplyToCommentLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Reel reply to comment success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             isCommentPosted = true
@@ -1780,7 +1774,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel2.getDeletePostLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "delete post success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             // Keep My Profile in sync with the deleted post.
@@ -1810,7 +1803,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel3.getFollowUserLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "follow user success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                         } else {
@@ -1830,7 +1822,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel3.getUnfollowUserLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "follow user success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                         } else {
@@ -1850,7 +1841,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel4.getCoinDetailsLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "coins details success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         totalAvailableCoins = it.data.payload.coins
                     } else {
@@ -1873,7 +1863,6 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel4.getSendGiftLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "sent coins user success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         showCustomDialogWithBinding(
                             requireContext(), "Send Successfully!",
@@ -1903,17 +1892,14 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         viewModel5.getStatusLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Status success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             statusListGlobal = it.data.payload
                             RTVariable.statusListGlobal = statusListGlobal
+                            // Show the stories row as soon as it arrives (Instagram shows it with
+                            // the first feed frame); it used to wait an extra second here.
+                            storiesHeaderAdapter.updateStories(statusListGlobal)
                             prebufferStoryPage(statusListGlobal)
-                            viewLifecycleOwner.lifecycleScope.launch {
-                                delay(1000)
-                                if (!isAdded || _binding == null) return@launch
-                                storiesHeaderAdapter.updateStories(statusListGlobal)
-                            }
                         }
                     }
                 }
