@@ -1,6 +1,7 @@
 package com.app.hihlo.ui.reels.view_model
 
 import android.content.Context
+import android.view.Choreographer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -31,8 +32,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
 
 private object MediaUploadProcessScope {
     // Process-scoped: continues when the media Activity/fragment is closed.
@@ -40,6 +44,28 @@ private object MediaUploadProcessScope {
 }
 
 class AddReelViewModel : ViewModel() {
+    /**
+     * Defers a lightweight upload-enqueue action until Home has crossed its next
+     * display frame. The process scope is intentional: finishing the media Activity
+     * must not cancel this handoff before Home becomes visible.
+     *
+     * The supplied action must only enqueue work; expensive media processing and
+     * network operations belong in the existing process-scoped IO upload pipeline.
+     */
+    fun enqueueAfterHomeFrame(action: () -> Unit) {
+        MediaUploadProcessScope.scope.launch {
+            withContext(Dispatchers.Main.immediate) {
+                // Wait for the next vsync instead of relying on an arbitrary Handler delay.
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    Choreographer.getInstance().postFrameCallback {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                }
+                action()
+            }
+        }
+    }
+
     private val uploadGeneration = AtomicLong(0L)
     fun getHomeUploadProgress(): LiveData<Int?> = HomeUploadProgressStore.liveData()
     fun updateHomeUploadProgress(progress: Int?) {
