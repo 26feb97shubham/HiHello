@@ -10,6 +10,7 @@ import com.app.hihlo.network_call.repository.ApiRepository
 import com.app.hihlo.utils.network_utils.Resources
 import com.app.hihlo.utils.network_utils.SingleLiveEvent
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 class NotificationViewModel: ViewModel() {
 
@@ -129,6 +130,41 @@ class NotificationViewModel: ViewModel() {
 
         } catch (ex: Exception) {
             ex.printStackTrace()
+        }
+    }
+
+    enum class SingleDeleteResult { DELETED, ALREADY_GONE, FAILED }
+
+    /**
+     * Deletes one notification row from swipe-to-delete. Each call reports its own result through
+     * [onResult] (on the main thread), so quick consecutive swipes can't overwrite each other the way
+     * a shared LiveData would.
+     */
+    fun deleteSingleNotification(
+        token: String,
+        item: GetNotificationListResponse.Payload,
+        onResult: (SingleDeleteResult) -> Unit
+    ) {
+        val isGroup = item.notification_source.equals("group", ignoreCase = true)
+        viewModelScope.launch {
+            val result = try {
+                val res = ApiRepository().notificationDeleteApi(
+                    token,
+                    item.id.toString(),
+                    item.notification_source,
+                    item.group_key?.takeIf { it.isNotBlank() }
+                )
+                if (res.status == 1 && res.code == 200) SingleDeleteResult.DELETED
+                else SingleDeleteResult.FAILED
+            } catch (e: HttpException) {
+                // 404 on a normal notification means it is already gone, which is what the user wanted.
+                // On a grouped row the id isn't a notification id, so a 404 means the delete did not happen.
+                if (e.code() == 404 && !isGroup) SingleDeleteResult.ALREADY_GONE
+                else SingleDeleteResult.FAILED
+            } catch (e: Exception) {
+                SingleDeleteResult.FAILED
+            }
+            onResult(result)
         }
     }
 

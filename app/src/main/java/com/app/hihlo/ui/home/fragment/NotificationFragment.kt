@@ -506,10 +506,15 @@ class NotificationFragment : BaseFragment<FragmentNotificationBinding>() {
                 val pos = vh.bindingAdapterPosition
                 if (pos == RecyclerView.NO_POSITION) return
                 val removed = adapter.removeAt(pos) ?: return
+                val originalIndex = items.indexOfFirst { it.rowKey == removed.rowKey }
                 items.removeAll { it.rowKey == removed.rowKey }
-                RTVariable.notificationListGlobal.remove(removed)
-                viewModel.hitDeleteNotificationDataApi(token, removed.id.toString())
+                RTVariable.notificationListGlobal.removeAll { it.rowKey == removed.rowKey }
                 updateEmptyState()
+                viewModel.deleteSingleNotification(token, removed) { result ->
+                    if (result == NotificationViewModel.SingleDeleteResult.FAILED) {
+                        restoreNotification(removed, originalIndex)
+                    }
+                }
             }
 
             override fun onChildDraw(
@@ -537,6 +542,19 @@ class NotificationFragment : BaseFragment<FragmentNotificationBinding>() {
             }
         }
         ItemTouchHelper(cb).attachToRecyclerView(binding.notificationRecycler)
+    }
+
+    /** Puts a swiped row back where it was when the server refuses the delete, like Instagram does. */
+    private fun restoreNotification(item: Notif, index: Int) {
+        if (!isAdded || view == null) return
+        if (items.any { it.rowKey == item.rowKey }) return
+        val at = if (index in 0..items.size) index else 0
+        items.add(at, item)
+        adapter.setItems(items)
+        RTVariable.notificationListGlobal.clear()
+        RTVariable.notificationListGlobal.addAll(items)
+        updateEmptyState()
+        Toast.makeText(requireContext(), "Couldn't delete this notification. Please try again.", Toast.LENGTH_SHORT).show()
     }
 
     private fun List<Data>.toReelList(): List<Reel> = map { d ->

@@ -501,7 +501,11 @@ interface ApiService {
     @POST("notification-delete")
     suspend fun notificationDelete(
         @Header("Authorization") token: String,
-        @Query("id") id: String? = null
+        @Query("id") id: String? = null,
+        // Grouped rows ("2 people liked your post") carry a group id, not a notification id.
+        // These tell the server which kind of row is being deleted.
+        @Query("notification_source") notificationSource: String? = null,
+        @Query("group_key") groupKey: String? = null
     ): CommonResponse
 
     @POST("save-call-details")
