@@ -98,9 +98,15 @@ class PlayStatusActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPlayStatusBinding
 
     private var player: ExoPlayer? = null
+    private var currentStoryPlaybackUrl: String? = null
+    private var hasTriedAssetUrlFallback = false
     private val storyPlaybackListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED) playNext()
+        }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            retryStoryWithAssetUrlFallback()
         }
     }
     private lateinit var userStoryList: ArrayList<StoryUser>
@@ -511,12 +517,13 @@ class PlayStatusActivity : AppCompatActivity() {
                 val storyUser = userStoryList[userIndex]
                 val firstStoryIndex = if (userIndex == currentUserIndex) currentStoryIndex else 0
                 storyUser.stories.drop(firstStoryIndex)
-                    .filter { it.asset_type.equals("V", ignoreCase = true) }
+                    .filter { !isImageStory(it) }
                     .forEach { item ->
                         add(
                             com.app.hihlo.model.home.response.Post(
-                                asset_type = item.asset_type,
-                                playback_url = item.playback_url
+                                asset_type = "V",
+                                playback_url = item.playback_url?.takeIf { url -> url.isNotBlank() }
+                                    ?: item.asset_url
                             )
                         )
                     }
@@ -544,7 +551,7 @@ class PlayStatusActivity : AppCompatActivity() {
         val rawUrl = story.asset_url ?: ""
         val validUrl = if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) "https://$rawUrl" else rawUrl
 
-        if (story.asset_type == "I") {
+        if (isImageStory(story)) {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.VISIBLE
             binding.playerView.visibility = View.GONE
@@ -586,17 +593,19 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
             // Video playback must always use the server-generated playback_url.
-            val playbackRawUrl = story.playback_url?.takeIf { it.isNotBlank() }
+            val playbackRawUrl = sequenceOf(story.playback_url, story.asset_url)
+                .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+                .firstOrNull()
                 ?: run {
+                    android.util.Log.e("StoryViewer", "Video story ${story.id} has no playable URL")
                     playNext()
                     return
                 }
-            val playbackUrl = if (!playbackRawUrl.startsWith("http://") &&
-                !playbackRawUrl.startsWith("https://")) {
-                "https://$playbackRawUrl"
-            } else playbackRawUrl
+            val playbackUrl = normalizeStoryMediaUrl(playbackRawUrl)
+            currentStoryPlaybackUrl = playbackUrl
+            hasTriedAssetUrlFallback = story.asset_url.isNullOrBlank() ||
+                normalizeStoryMediaUrl(story.asset_url) == playbackUrl
             // Reuse the same ExoPlayer slot that the pagination prefetch queue warmed.
-            // This avoids starting a second independent network read for the same Story.
             player = com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, playbackUrl, 0L)
             player?.repeatMode = Player.REPEAT_MODE_OFF
             if (binding.playerView.player !== player) binding.playerView.player = player
@@ -628,6 +637,55 @@ class PlayStatusActivity : AppCompatActivity() {
         }
     }
 
+    private fun isImageStory(story: Story): Boolean =
+        story.asset_type.equals("I", ignoreCase = true) ||
+            story.asset_type.equals("image", ignoreCase = true)
+
+    private fun normalizeStoryMediaUrl(rawUrl: String): String {
+        val value = rawUrl.trim()
+        return if (value.startsWith("http://", ignoreCase = true) ||
+            value.startsWith("https://", ignoreCase = true)) {
+            value
+        } else {
+            "https://$value"
+        }
+    }
+
+    private fun retryStoryWithAssetUrlFallback() {
+        val story = runCatching { getCurrentStory() }.getOrNull() ?: return
+        val fallbackUrl = story.asset_url?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let(::normalizeStoryMediaUrl)
+        if (hasTriedAssetUrlFallback || fallbackUrl == null ||
+            fallbackUrl == currentStoryPlaybackUrl) {
+            android.util.Log.e("StoryViewer", "Video playback failed for story ${story.id}")
+            playNext()
+            return
+        }
+
+        hasTriedAssetUrlFallback = true
+        currentStoryPlaybackUrl = fallbackUrl
+        android.util.Log.w("StoryViewer", "Retrying story ${story.id} with asset_url fallback")
+        runCatching {
+            val previousPlayer = player
+            previousPlayer?.removeListener(storyPlaybackListener)
+            previousPlayer?.pause()
+            val fallbackPlayer =
+                com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, fallbackUrl, 0L)
+            player = fallbackPlayer
+            fallbackPlayer.repeatMode = Player.REPEAT_MODE_OFF
+            fallbackPlayer.removeListener(storyPlaybackListener)
+            fallbackPlayer.addListener(storyPlaybackListener)
+            binding.playerView.player = fallbackPlayer
+            fallbackPlayer.volume = if (isUserMuteStory) 0f else 1f
+            fallbackPlayer.play()
+            progressHandler.removeCallbacksAndMessages(null)
+            startVideoProgress()
+        }.onFailure { error ->
+            android.util.Log.e("StoryViewer", "Asset URL fallback failed for story ${story.id}", error)
+            playNext()
+        }
+    }
+
     private fun updateUIForStory(story: Story) {
         val user = getCurrentUser()
         binding.tvUserName.text = user.userDetail.name
@@ -644,7 +702,7 @@ class PlayStatusActivity : AppCompatActivity() {
 
         val time = CommonUtils.getTimeAgo(story.created_at)
         binding.tvStatusTime.text = time
-        binding.btnMuteUnmute.isVisible = story.asset_type == "V"
+        binding.btnMuteUnmute.isVisible = !isImageStory(story)
 
         val loginUserId = Preferences.getCustomModelPreference<LoginResponse>(
             this, LOGIN_DATA
@@ -1076,7 +1134,7 @@ class PlayStatusActivity : AppCompatActivity() {
         if (isPaused) return
         isPaused = true
         player?.pause()
-        if (getCurrentStory().asset_type == "I") {
+        if (isImageStory(getCurrentStory())) {
             val elapsed = System.currentTimeMillis() - imageStartTime
             imageRemaining -= elapsed
             if (imageRemaining < 0) imageRemaining = 0
@@ -1089,7 +1147,7 @@ class PlayStatusActivity : AppCompatActivity() {
     private fun resumeStory() {
         if (!isPaused) return
         isPaused = false
-        if (getCurrentStory().asset_type == "I") {
+        if (isImageStory(getCurrentStory())) {
             startImageProgress()
         } else {
             player?.play()
