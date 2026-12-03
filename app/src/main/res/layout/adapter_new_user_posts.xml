@@ -374,11 +374,18 @@
                 android:focusable="true" />
 
             <!-- Multi-image carousel (shown when multiple images) -->
-            <androidx.viewpager2.widget.ViewPager2
-                android:id="@+id/postViewPager"
+            <!-- Locks the swipe axis so sideways swipes never move the feed. -->
+            <com.app.hihlo.ui.custom.NestedScrollableHost
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone" />
+                android:layout_height="match_parent">
+
+                <androidx.viewpager2.widget.ViewPager2
+                    android:id="@+id/postViewPager"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+
+            </com.app.hihlo.ui.custom.NestedScrollableHost>
 
             <!-- Counter badge top-right (e.g. "2/5") -->
             <androidx.appcompat.widget.AppCompatTextView

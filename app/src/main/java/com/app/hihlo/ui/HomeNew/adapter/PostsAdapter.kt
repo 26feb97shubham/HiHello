@@ -128,6 +128,8 @@ class PostsAdapter(
     }
     private val videoPositions = HashMap<String, Long>()
     private val carouselPages = HashMap<String, Int>()
+    // One page pool shared by every feed carousel so pages are reused, not re-created, while scrolling.
+    private val carouselPagePool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 12) }
     private val expandedCaptions = HashSet<String>()
 
     private var cachedUsername: String? = null
@@ -512,6 +514,7 @@ class PostsAdapter(
         }
 
         private var boundPost: Post? = null
+        private var carouselKey: String? = null
         private var activePostId: String? = null
 
         private val playerListener = object : Player.Listener {
@@ -818,6 +821,7 @@ class PostsAdapter(
                     postViewPager.visibility = View.GONE
                     postImageCounter.visibility = View.GONE
                     postDotIndicator.visibility = View.GONE
+                    carouselKey = null
                     postVideo.visibility = View.VISIBLE
                     videoMuteButton.visibility = View.VISIBLE
                     setupVideo(post)
@@ -827,34 +831,49 @@ class PostsAdapter(
                     if (mediaUrls.size > 1) {
                         postImage.visibility = View.GONE
                         postViewPager.visibility = View.VISIBLE
-                        postViewPager.offscreenPageLimit = 2
+                        postViewPager.offscreenPageLimit = 1
                         postImageCounter.visibility = View.VISIBLE
                         postDotIndicator.visibility = View.VISIBLE
 
-                        val carouselAdapter = FeedCarouselAdapter(mediaUrls) { tapX, tapY ->
-                            toggleDoubleTapLike(tapX, tapY)
-                        }
-
-                        val oldCallback = postViewPager.getTag(com.app.hihlo.R.id.postViewPager) as? androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback
-                        if (oldCallback != null) postViewPager.unregisterOnPageChangeCallback(oldCallback)
-
                         val postKey = post.id.toString()
-                        val savedPage = (carouselPages[postKey] ?: 0).coerceIn(0, mediaUrls.size - 1)
-
-                        postViewPager.adapter = carouselAdapter
-                        postViewPager.setCurrentItem(savedPage, false)
-                        postImageCounter.text = "${savedPage + 1}/${mediaUrls.size}"
-                        postDotIndicator.attachToPager(postViewPager)
-
-                        val newCallback = object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
-                            override fun onPageSelected(p: Int) {
-                                carouselPages[postKey] = p
-                                postImageCounter.text = "${p + 1}/${mediaUrls.size}"
+                        val newCarouselKey = "$postKey|${mediaUrls.hashCode()}"
+                        // Rebinding the same post (like, follow, comment count) must not rebuild
+                        // the carousel: replacing the adapter re-inflates every page, reloads the
+                        // images and makes the row flicker and jump while the user is swiping.
+                        if (carouselKey != newCarouselKey || postViewPager.adapter == null) {
+                            carouselKey = newCarouselKey
+                            (postViewPager.getChildAt(0) as? RecyclerView)?.apply {
+                                setRecycledViewPool(carouselPagePool)
+                                // Swiping pages must never trigger a layout pass of the feed row.
+                                setHasFixedSize(true)
+                                itemAnimator = null
                             }
+
+                            val carouselAdapter = FeedCarouselAdapter(mediaUrls) { tapX, tapY ->
+                                toggleDoubleTapLike(tapX, tapY)
+                            }
+
+                            val oldCallback = postViewPager.getTag(com.app.hihlo.R.id.postViewPager) as? androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback
+                            if (oldCallback != null) postViewPager.unregisterOnPageChangeCallback(oldCallback)
+
+                            val savedPage = (carouselPages[postKey] ?: 0).coerceIn(0, mediaUrls.size - 1)
+
+                            postViewPager.adapter = carouselAdapter
+                            postViewPager.setCurrentItem(savedPage, false)
+                            postImageCounter.text = "${savedPage + 1}/${mediaUrls.size}"
+                            postDotIndicator.attachToPager(postViewPager)
+
+                            val newCallback = object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+                                override fun onPageSelected(p: Int) {
+                                    carouselPages[postKey] = p
+                                    postImageCounter.text = "${p + 1}/${mediaUrls.size}"
+                                }
+                            }
+                            postViewPager.registerOnPageChangeCallback(newCallback)
+                            postViewPager.setTag(com.app.hihlo.R.id.postViewPager, newCallback)
                         }
-                        postViewPager.registerOnPageChangeCallback(newCallback)
-                        postViewPager.setTag(com.app.hihlo.R.id.postViewPager, newCallback)
                     } else {
+                        carouselKey = null
                         postViewPager.visibility = View.GONE
                         postImageCounter.visibility = View.GONE
                         postDotIndicator.visibility = View.GONE
