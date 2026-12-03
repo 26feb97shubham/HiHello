@@ -45,7 +45,7 @@ import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 
-private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
+private const val MAX_MEDIA_BYTES = 5L * 1024L * 1024L
 
 class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
@@ -536,6 +536,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                 Toast.LENGTH_SHORT
             ).show()
 
+            return
+        }
+
+        if (firstItem.fileSize > MAX_MEDIA_BYTES) {
+            Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1145,6 +1150,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
                     } else {
 
+                        if (item.fileSize > MAX_MEDIA_BYTES) {
+                            Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+
                         if (
                             selectedUris.size >=
                             MAX_SELECTION
@@ -1171,6 +1181,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                     updateThumbnailStrip()
 
                 } else {
+
+                    if (item.fileSize > MAX_MEDIA_BYTES) {
+                        Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
 
                     // -----------------------------------------
                     // Single image
@@ -1200,11 +1215,6 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                         // -------------------------------------
                         // Video
                         // -------------------------------------
-
-                        if (item.fileSize > MAX_VIDEO_BYTES) {
-                            Toast.makeText(requireContext(), "Video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
-                        }
 
                         UserPreference.selectedMediaToUpload = "post"
                         UserPreference.selectedVideoTrimStartMs = 0L
