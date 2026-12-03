@@ -183,22 +183,55 @@ class PlayStatusActivity : AppCompatActivity() {
         // Parse story list
         val json = intent.getStringExtra("story_list") ?: "[]"
         val type = object : TypeToken<ArrayList<StoryUser>>() {}.type
-        val fullUserStoryList: ArrayList<StoryUser> = Gson().fromJson(json, type)
+        // Gson can populate Kotlin non-null collection properties with null when
+        // an older/malformed API payload omits the field. Normalize before any
+        // adapter/viewer code indexes the Story collection.
+        val parsedUsers = runCatching {
+            Gson().fromJson<ArrayList<StoryUser>?>(json, type)
+        }.getOrNull().orEmpty()
+        val normalizedUsers = ArrayList(
+            parsedUsers.filterNotNull().map { storyUser ->
+                val safeStories = storyUser.stories
+                    ?.filterNotNull()
+                    ?.let { ArrayList(it) }
+                    ?: arrayListOf()
+                storyUser.copy(stories = safeStories)
+            }
+        )
 
         val isSinglePlay = intent.getBooleanExtra("is_play_single", false)
         val targetUserId = intent.getStringExtra("user_id") ?: ""
         isSinglePlayMode = isSinglePlay
 
         userStoryList = if (isSinglePlay && targetUserId.isNotEmpty()) {
-            ArrayList(fullUserStoryList.filter { it.user_id.toString() == targetUserId })
+            ArrayList(normalizedUsers.filter { it.user_id.toString() == targetUserId })
         } else {
-            fullUserStoryList
+            normalizedUsers
         }
 
-        currentUserIndex = if (isSinglePlayMode) 0 else intent.getIntExtra("play_position", 0)
-
         if (userStoryList.isEmpty()) {
-            finish()
+            // Do not run the custom close animation before the root view has
+            // been measured; its width/height are still zero during onCreate.
+            super.finish()
+            overridePendingTransition(0, 0)
+            return
+        }
+
+        val requestedIndex = if (isSinglePlayMode) 0 else intent.getIntExtra("play_position", 0)
+        val safeRequestedIndex = requestedIndex.coerceIn(userStoryList.indices)
+        currentUserIndex = if (userStoryList[safeRequestedIndex].stories.isNotEmpty()) {
+            safeRequestedIndex
+        } else {
+            (safeRequestedIndex until userStoryList.size).firstOrNull {
+                userStoryList[it].stories.isNotEmpty()
+            } ?: userStoryList.indices.firstOrNull {
+                userStoryList[it].stories.isNotEmpty()
+            } ?: -1
+        }
+
+        if (currentUserIndex < 0) {
+            super.finish()
+            overridePendingTransition(0, 0)
             return
         }
 
@@ -1420,6 +1453,13 @@ class PlayStatusActivity : AppCompatActivity() {
 
         val screenW = root.width.toFloat()
         val screenH = root.height.toFloat()
+        // finish() can be reached during startup when there is no playable Story.
+        // In that case the decor has not completed its first layout pass yet.
+        if (screenW <= 0f || screenH <= 0f) {
+            super.finish()
+            overridePendingTransition(0, 0)
+            return
+        }
         val targetScaleX = bubbleW / screenW
         val targetScaleY = bubbleH / screenH
 
