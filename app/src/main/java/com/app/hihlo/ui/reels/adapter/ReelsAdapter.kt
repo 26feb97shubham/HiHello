@@ -57,6 +57,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * Stable playback identity of a reel: its server id. Used as the pool key and as the
+ * MediaItem mediaId, so player ownership survives list refreshes, deletions and reordering.
+ * Falls back to the asset URL only if a reel arrives without an id.
+ */
+fun reelPlaybackKey(reel: Reel): String =
+    if (reel.id > 0) "reel:${reel.id}" else "url:${reel.assetUrl}"
+
 class ReelAdapter(
     private val currentUserId: String,
     private val reels: MutableList<Reel>,
@@ -92,11 +100,14 @@ class ReelAdapter(
     }
 
     /**
-     * Pool lookup set by ReelsFragment: (position) -> (player, url) already prepared for that
-     * reel, or null. Lets the next / previous pages show their real first frame while the user
-     * is still dragging (Instagram behaviour) instead of a black page or a cover image.
+     * Pool lookup set by ReelsFragment: (reel key) -> (player, url) already prepared for THAT
+     * reel, or null. Keyed by the reel's stable id (see [reelPlaybackKey]), never by adapter
+     * position, so a page can only ever show the player that holds its own reel.
      */
-    var poolPlayerFor: ((Int) -> Pair<ExoPlayer, String>?)? = null
+    var poolPlayerFor: ((String) -> Pair<ExoPlayer, String>?)? = null
+
+    /** Set by ReelsFragment: apply a new mute setting to the active reel through the pool. */
+    var onMuteChanged: ((Boolean) -> Unit)? = null
 
     // Which page currently has each player's video surface. A player renders to one surface
     // only, so when a page takes a player the previous page must let go of it.
@@ -114,8 +125,8 @@ class ReelAdapter(
         }
         // Detach first, so a player moving to another page is never on two surfaces.
         val wanted = holders.associateWith { h ->
-            val pos = h.bindingAdapterPosition
-            if (pos == RecyclerView.NO_POSITION || h.isImageReel) null else poolPlayerFor?.invoke(pos)
+            val key = h.boundReelKey
+            if (key == null || h.isImageReel) null else poolPlayerFor?.invoke(key)
         }
         wanted.forEach { (h, target) ->
             if (target == null || !h.isAttachedTo(target.first, target.second)) h.detachPlayer()
@@ -133,6 +144,27 @@ class ReelAdapter(
                 h.showThumbnail()
             }
         }
+    }
+
+    /**
+     * A page coming back on screen may be a cached view that was NOT re-bound, still holding a
+     * player that has since been given another reel. Re-validate before it can be seen: drop
+     * a player whose MediaItem is not this page's reel, then take this reel's own player if the
+     * pool has one (without stealing it from the visible page).
+     */
+    override fun onViewAttachedToWindow(holder: ReelViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        holder.dropPlayerIfNotMine()
+        val key = holder.boundReelKey ?: return
+        if (holder.isImageReel) return
+        val target = poolPlayerFor?.invoke(key) ?: return
+        if (holder.isAttachedTo(target.first, target.second)) return
+        val owner = surfaceOwner[target.first]
+        if (owner != null && owner === currentViewHolder && owner !== holder) return
+        holder.attachPlayer(target.first, target.second)
+        holder.playerView.isVisible = true
+        holder.playerView.alpha = 1f
+        if (holder.bindingAdapterPosition != currentPlayingPosition) holder.showThumbnail()
     }
 
     /** Detach every page from its player (screen destroyed). Prevents leaking views / players. */
@@ -160,13 +192,16 @@ class ReelAdapter(
         holder.playerView.alpha = 1f
         holder.playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
         holder.playerView.resizeMode = currentResizeMode
-        val target = poolPlayerFor?.invoke(holder.bindingAdapterPosition)
-        if (target != null && target.first === exoPlayer) {
+        // Only the player that holds THIS page's reel may be attached here. If the pool has
+        // none yet (still loading the window), the page keeps its cover and waits for the next
+        // syncPoolPlayers(); it never borrows another reel's player.
+        val target = holder.boundReelKey?.let { poolPlayerFor?.invoke(it) }
+        if (target != null) {
             if (!holder.isAttachedTo(target.first, target.second)) {
                 holder.attachPlayer(target.first, target.second)
             }
-        } else if (holder.playerView.player !== exoPlayer) {
-            holder.attachPlayer()
+        } else {
+            holder.detachPlayer()
         }
         if (holder.hasFrame()) holder.hideThumbnail() else holder.showThumbnail()
         val p = holder.playerView.player
@@ -280,7 +315,8 @@ class ReelAdapter(
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (bindingAdapterPosition != currentPlayingPosition) return
+                // Stale callbacks (a neighbour's or a previously attached player's) are ignored.
+                val mine = pagePlayer() ?: return
 
                 when (state) {
                     Player.STATE_BUFFERING -> {
@@ -291,8 +327,8 @@ class ReelAdapter(
                         hideLoader()
                     }
                     Player.STATE_ENDED -> {
-                        exoPlayer.seekTo(0)
-                        exoPlayer.play()
+                        mine.seekTo(0)
+                        mine.play()
                     }
 
                     Player.STATE_IDLE -> {
@@ -310,7 +346,7 @@ class ReelAdapter(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (bindingAdapterPosition == currentPlayingPosition && isPlaying) {
+                if (isPlaying && pagePlayer() != null) {
                     muteIconJob?.cancel()
                     muteUnmuteIcon.isVisible = false
                     playerView.alpha = 1f
@@ -329,6 +365,7 @@ class ReelAdapter(
             reelImageView.isVisible = false
             playerView.setKeepContentOnPlayerReset(true)
             boundIsImage = reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)
+            boundReelKey = reelPlaybackKey(reel)
             boundThumb = if (boundIsImage) null else reel.thumbnail?.trim()?.takeIf { it.isNotEmpty() }
             //RTVariable.REELS_POSITION = adapterPosition
             if (from=="profile"){
@@ -622,22 +659,26 @@ class ReelAdapter(
                 playerView.setKeepContentOnPlayerReset(true)
             }
 
-                if (isCurrent) {
+                // The page shows ONLY the player that holds its own reel (looked up by reel key).
+                val preloaded = if (boundIsImage) null else boundReelKey?.let { poolPlayerFor?.invoke(it) }
+                if (isCurrent && !boundIsImage) {
                     playerView.isVisible = true
                     playerView.alpha = 1f
                     playerView.setKeepContentOnPlayerReset(true)
                     showThumbnail()
                     hideLoader()
                     playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    val poolUrl = poolPlayerFor?.invoke(adapter_position)
-                        ?.takeIf { it.first === exoPlayer }?.second
-                    attachPlayer(exoPlayer, poolUrl)
+                    if (preloaded != null) {
+                        attachPlayer(preloaded.first, preloaded.second)
+                    } else {
+                        detachPlayer() // wait for syncPoolPlayers(); never borrow another reel's player
+                    }
                     if (hasFrame()) hideThumbnail()
                     currentViewHolder = this
                 } else {
+                    if (isCurrent) currentViewHolder = this
                     // Neighbour page: if the pool already prepared its reel, put that player on
                     // this page now so the swipe reveals the real first frame, not a black page.
-                    val preloaded = if (boundIsImage) null else poolPlayerFor?.invoke(adapter_position)
                     if (preloaded != null) {
                         if (!isAttachedTo(preloaded.first, preloaded.second)) {
                             detachPlayer()
@@ -666,21 +707,17 @@ class ReelAdapter(
             // the side buttons again on every bind.
             sideOptionsRecycler.swapAdapter(sideOptionAdapter, false)
 
+            // Volume is owned by the pool (only the visible reel is audible); binding a page
+            // must not touch any player's volume. Just reflect the saved mute setting.
             val isMuted = UserDataManager.isReelMute(itemView.context)
-            if (isMuted) {
-                exoPlayer.volume = 0f
-                muteVolumeButton.setImageResource(R.drawable.volume_unmute)
-            } else {
-                exoPlayer.volume = 1f
-                muteVolumeButton.setImageResource(R.drawable.volume_mute)
-            }
+            muteVolumeButton.setImageResource(if (isMuted) R.drawable.volume_unmute else R.drawable.volume_mute)
             muteVolumeButton.setOnClickListener {
-                checkVolume(exoPlayer, muteVolumeButton)
+                toggleMute(muteVolumeButton)
             }
             sideOptions.setOnClickListener {
                 openSideOptions(reel.id, position, sideOptions)
             }
-            if (UserDataManager.isPaused(itemView.context) || !exoPlayer.playWhenReady) {
+            if (UserDataManager.isPaused(itemView.context) || pagePlayer()?.playWhenReady != true) {
                 muteUnmuteIcon.setImageResource(R.drawable.ic_reel_play)
                 muteUnmuteIcon.isVisible = true
             } else {
@@ -688,27 +725,25 @@ class ReelAdapter(
             }
 
             reelProgressBar.setProgressRatio(0f)
+            // Scrubbing acts only on this page's own player, and only while it is the visible reel.
             reelProgressBar.onScrubStart = { ratio ->
-                val duration = exoPlayer.duration
-                if (duration > 0) {
-                    val targetMs = (ratio * duration).toLong()
-                    exoPlayer.seekTo(targetMs)
+                pagePlayer()?.let { p ->
+                    val duration = p.duration
+                    if (duration > 0) p.seekTo((ratio * duration).toLong())
                 }
             }
             reelProgressBar.onScrub = { ratio ->
-                val duration = exoPlayer.duration
-                if (duration > 0) {
-                    val targetMs = (ratio * duration).toLong()
-                    exoPlayer.seekTo(targetMs)
+                pagePlayer()?.let { p ->
+                    val duration = p.duration
+                    if (duration > 0) p.seekTo((ratio * duration).toLong())
                 }
             }
             reelProgressBar.onScrubEnd = { ratio ->
-                val duration = exoPlayer.duration
-                if (duration > 0) {
-                    val targetMs = (ratio * duration).toLong()
-                    exoPlayer.seekTo(targetMs)
-                    if (exoPlayer.playWhenReady) {
-                        exoPlayer.play()
+                pagePlayer()?.let { p ->
+                    val duration = p.duration
+                    if (duration > 0) {
+                        p.seekTo((ratio * duration).toLong())
+                        if (p.playWhenReady) p.play()
                     }
                 }
             }
@@ -795,11 +830,20 @@ class ReelAdapter(
 
         fun hasFrame(): Boolean = frameDrawn && playerView.player === listenerPlayer
 
+        /** Detach the player if its current media is not this page's reel (stale page). */
+        fun dropPlayerIfNotMine() {
+            val p = playerView.player ?: return
+            if (p.currentMediaItem?.mediaId != boundReelKey) {
+                detachPlayer()
+                if (!boundIsImage) showThumbnail()
+            }
+        }
+
         fun isAttachedTo(player: ExoPlayer, url: String?): Boolean =
             playerView.player === player && listenerPlayer === player &&
                 surfaceOwner[player] === this && attachedUrl == url
 
-        fun attachPlayer(player: ExoPlayer = exoPlayer, url: String? = null) {
+        fun attachPlayer(player: ExoPlayer, url: String?) {
             if (playerView.player === player && listenerPlayer === player && surfaceOwner[player] === this) {
                 if (url != null && url != attachedUrl) {
                     // Same pool player but a different reel loaded into it: wait for its frame.
@@ -835,6 +879,10 @@ class ReelAdapter(
         fun updateProgress(ratio: Float) {
             reelProgressBar.setProgressRatio(ratio)
         }
+
+        // Stable identity of the reel bound to this page (reel id). Used for every player lookup.
+        var boundReelKey: String? = null
+            private set
 
         // Cover image of the bound video reel (null for image reels / no cover from backend).
         private var boundThumb: String? = null
@@ -896,24 +944,40 @@ class ReelAdapter(
             notifyDataSetChanged()
         }
 
-        private fun checkVolume(exoPlayer: ExoPlayer, muteVolumeButton: ImageView) {
-            val isCurrentlyMuted = UserDataManager.isReelMute(itemView.context) || exoPlayer.volume == 0f
-            val newMuteState = !isCurrentlyMuted
+        /**
+         * Mute is a global setting (like Instagram). It is saved, then applied through the pool
+         * to the visible reel's player only; neighbours stay at volume 0.
+         */
+        private fun toggleMute(muteVolumeButton: ImageView) {
+            val newMuteState = !UserDataManager.isReelMute(itemView.context)
             UserDataManager.setReelMute(itemView.context, newMuteState)
-            exoPlayer.volume = if (newMuteState) 0f else 1f
+            onMuteChanged?.invoke(newMuteState)
             muteVolumeButton.setImageResource(if (newMuteState) R.drawable.volume_unmute else R.drawable.volume_mute)
         }
 
+        /**
+         * This page's own player, but only while this page is the visible reel AND that player
+         * is the active one. Taps, scrubs and long-presses go through this, so they can never
+         * start or seek another reel's player (e.g. on a photo reel, or a stale page).
+         */
+        fun pagePlayer(): ExoPlayer? {
+            val p = listenerPlayer ?: return null
+            if (p !== exoPlayer || playerView.player !== p) return null
+            if (bindingAdapterPosition != currentPlayingPosition) return null
+            return p
+        }
+
         fun setPlayerViewClick(muteUnmuteIcon: ImageView, forcePause: Boolean, adapter_position: Int) {
-            val isActuallyPlaying = if (forcePause) true else (exoPlayer.isPlaying || exoPlayer.playWhenReady)
+            val player = pagePlayer() ?: return
+            val isActuallyPlaying = if (forcePause) true else (player.isPlaying || player.playWhenReady)
 
             if (isActuallyPlaying) {
-                exoPlayer.playWhenReady = false
+                player.playWhenReady = false
                 UserDataManager.setPause(itemView.context, true)
                 muteUnmuteIcon.setImageResource(R.drawable.ic_reel_play)
                 muteUnmuteIcon.isVisible = true
             } else {
-                exoPlayer.playWhenReady = true
+                player.playWhenReady = true
                 UserDataManager.setPause(itemView.context, false)
                 muteUnmuteIcon.isVisible = false
             }
@@ -930,14 +994,14 @@ class ReelAdapter(
             playerView.setOnTouchListener { _, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        exoPlayer.playWhenReady = false
+                        pagePlayer()?.playWhenReady = false
                         userDetailsLayout.isVisible=false
                         sideOptionsRecycler.isVisible=false
 //                        playerView.hideController()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        exoPlayer.playWhenReady = true
+                        pagePlayer()?.playWhenReady = true
                         userDetailsLayout.isVisible=true
                         sideOptionsRecycler.isVisible=true
 //                        playerView.showController()
