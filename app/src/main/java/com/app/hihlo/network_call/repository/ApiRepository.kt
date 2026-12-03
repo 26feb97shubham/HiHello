@@ -189,15 +189,13 @@ class ApiRepository {
         mediaFiles: List<File>,
         onProgress: ((Long, Long) -> Unit)? = null
     ): AddStoryResponse {
+        val progressCallbacks = createMultipartProgressCallbacks(mediaFiles, onProgress)
         return service.addStory(
             token = token,
             assetType = MultipartUtils.text(assetType),
             caption = MultipartUtils.text(caption),
             media = mediaFiles.mapIndexed { index, file ->
-                MultipartUtils.mediaPart(
-                    file,
-                    onProgress = createMultipartProgressCallbacks(mediaFiles, onProgress)[index]
-                )
+                MultipartUtils.mediaPart(file, onProgress = progressCallbacks[index])
             }
         )
     }
