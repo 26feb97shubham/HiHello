@@ -23,9 +23,15 @@ object VideoStreamingSourceFactory {
         url.substringBefore('?').substringBefore('#')
             .endsWith(".m3u8", ignoreCase = true)
 
+    /**
+     * @param mediaId optional identity stored on the MediaItem (Reels pass the reel key so a
+     *   player's content can be verified). Default null keeps Media3's default (the URI),
+     *   so Home and Story callers are unchanged. Cache keys stay the URL either way.
+     */
     fun create(
         url: String,
-        dataSourceFactory: CacheDataSource.Factory
+        dataSourceFactory: CacheDataSource.Factory,
+        mediaId: String? = null
     ): MediaSource {
         val normalizedUrl = url.trim()
         require(normalizedUrl.isNotEmpty()) { "Video URL cannot be empty" }
@@ -35,6 +41,7 @@ object VideoStreamingSourceFactory {
         val item = MediaItem.Builder()
             .setUri(Uri.parse(normalizedUrl))
             .apply {
+                if (mediaId != null) setMediaId(mediaId)
                 if (hls) setMimeType(MimeTypes.APPLICATION_M3U8)
                 else if (path.endsWith(".mp4", ignoreCase = true)) {
                     setMimeType(MimeTypes.VIDEO_MP4)
