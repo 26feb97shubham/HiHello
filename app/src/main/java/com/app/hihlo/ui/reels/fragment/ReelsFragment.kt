@@ -117,6 +117,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var reelPool: com.app.hihlo.utils.ReelPlayerPool
     private var reelPlayerListener: Player.Listener? = null
+    private var playerErrorRetries = 0
     private var isFetchingMore = false
     private lateinit var adapter: ReelAdapter
     private var reelsList: MutableList<Reel> = mutableListOf()
@@ -170,6 +171,9 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                             ?.findViewHolderForAdapterPosition(binding.viewPager.currentItem) as? ReelAdapter.ReelViewHolder
                     holder?.updateProgress(position, duration)
                 }
+                // Only tick while a reel is actually playing; onIsPlayingChanged(true)
+                // restarts it. Before, this woke the main thread 20x/s even when paused.
+                if (!exoPlayer.isPlaying) return
             }
             progressHandler.postDelayed(this, 50)
         }
@@ -271,16 +275,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             }
             viewPagerAdapter(mutableListOf())
             adapter.updateList(currentReelsList)
-            FeedPlayer.prebufferPage(
-                requireContext().applicationContext,
-                currentReelsList.map { reel ->
-                    com.app.hihlo.model.home.response.Post(
-                        asset_type = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) "I" else "V",
-                        playback_url = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) null else reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
-                    )
-                },
-                pageSize = currentReelsList.size
-            )
 
             val savedReelPosition = UserDataManager.getReelsPosition(requireContext())
             val initialPos = (reelPosition.toIntOrNull() ?: savedReelPosition)
@@ -603,7 +597,15 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 }
             }
         }
+        // Lets neighbour pages show their preloaded player (first frame) before the swipe ends.
+        adapter.poolPlayerFor = { pos ->
+            if (!::reelPool.isInitialized) null
+            else reelPool.playerFor(pos)?.let { player ->
+                reelPool.urlFor(pos)?.let { url -> player to url }
+            }
+        }
         binding.viewPager.adapter = adapter
+        // 1 page each side = exactly the pool window (previous / current / next).
         binding.viewPager.offscreenPageLimit = 1
         binding.viewPager.setPageTransformer(null)
         binding.viewPager.clipToPadding = false
@@ -687,6 +689,10 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Log.e("REELS_EXO", "ExoPlayer Error: ${error.message}", error)
                 getActiveHolder()?.hideLoader()
+                // One retry per reel. Before, a broken URL retried in a tight loop, hammering the
+                // network and the main thread.
+                if (playerErrorRetries >= 1) return
+                playerErrorRetries++
                 try {
                     val pos = exoPlayer.currentPosition
                     exoPlayer.prepare()
@@ -973,64 +979,29 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 val rv = binding.viewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView
                 // Clear the stale holder before the ViewPager creates/binds the new page.
                 adapter.currentViewHolder = null
-                for (i in 0 until (rv?.childCount ?: 0)) {
-                    val child = rv?.getChildAt(i) ?: continue
-                    val holder = rv.getChildViewHolder(child) as? ReelAdapter.ReelViewHolder ?: continue
-                    if (holder.bindingAdapterPosition != position) {
-                        holder.detachPlayer()
-                        holder.playerView.isVisible = false
-                        holder.playerView.alpha = 0f
-                        holder.hideLoader()
-                        holder.showThumbnail()
-                    }
-                }
+                playerErrorRetries = 0
 
-                // Hand the (already prepared) pool player of this reel to the adapter/listeners.
+                // Re-centre the pool on this reel. Its player is usually already on this page's
+                // surface with the first frame drawn (preloaded while it was the next page), and
+                // the new next / previous pages get their players (adapter.syncPoolPlayers).
                 activateReelPlayer(position)
 
                 val newHolder = rv?.findViewHolderForAdapterPosition(position) as? ReelAdapter.ReelViewHolder
                 if (newHolder != null) {
-                    adapter.currentViewHolder = newHolder
-                    newHolder.showThumbnail()
-                    newHolder.showLoader()
-                    newHolder.playerView.isVisible = true
-                    newHolder.playerView.alpha = 0f
-                    newHolder.playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    newHolder.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    newHolder.attachPlayer()
-                    adapter.applyCornerRadiusToViewHolder(newHolder)
-                    newHolder.updateMuteIcon()
-                    newHolder.updateProgress(0f)
+                    adapter.showAsCurrent(newHolder)
                 } else {
                     binding.viewPager.post {
                         val h = rv?.findViewHolderForAdapterPosition(position) as? ReelAdapter.ReelViewHolder
                         if (h != null && h.bindingAdapterPosition == binding.viewPager.currentItem) {
-                            adapter.currentViewHolder = h
-                            h.showThumbnail()
-                            h.showLoader()
-                            h.playerView.isVisible = true
-                            h.playerView.alpha = 0f
-                            h.playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            h.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            h.attachPlayer()
-                            adapter.applyCornerRadiusToViewHolder(h)
-                            h.updateMuteIcon()
-                            h.updateProgress(0f)
+                            adapter.syncPoolPlayers()
+                            adapter.showAsCurrent(h)
                         }
                     }
                 }
 
-                // Pool already keeps current+1 / current-1 prepared; warm the disk cache one reel further.
-                FeedPlayer.prebufferPage(
-                    requireContext().applicationContext,
-                    currentReelsList.drop(position + 2).take(1).map { nextReel ->
-                        com.app.hihlo.model.home.response.Post(
-                            asset_type = if (nextReel.assetType.equals("I", ignoreCase = true) || nextReel.assetType.equals("image", ignoreCase = true)) "I" else "V",
-                            playback_url = if (nextReel.assetType.equals("I", ignoreCase = true) || nextReel.assetType.equals("image", ignoreCase = true)) null else nextReel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: nextReel.assetUrl.trim()
-                        )
-                    },
-                    pageSize = 1
-                )
+                // Pool already keeps current+1 / current-1 prepared; warm the disk cache for the
+                // next two reels after that, without creating any extra player or decoder.
+                prefetchBeyondPool(position)
 
                 val reel = adapter.getReel(position) ?: currentReelsList.getOrNull(position) ?: return
                 RTVariable.REELS_POSITION = position
@@ -1374,6 +1345,14 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         if (!::reelPool.isInitialized) return
         reelPool.updateWindow(position, currentReelsList.size, ::reelVideoUrl)
         reelPool.playerFor(position)?.let { swapReelPlayer(it) }
+        // Put the prepared next / previous players on their pages (first frame visible on swipe).
+        if (::adapter.isInitialized) adapter.syncPoolPlayers()
+    }
+
+    /** Warm the disk cache for the 2 reels after the pool window (current + 1). No decoders. */
+    private fun prefetchBeyondPool(position: Int) {
+        val urls = ((position + 2)..(position + 3)).mapNotNull { reelVideoUrl(it) }
+        com.app.hihlo.utils.ReelCachePrefetcher.prefetch(requireContext(), urls)
     }
 
     @OptIn(UnstableApi::class)
@@ -1393,7 +1372,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             val player = reelPool.playerFor(position) ?: return
 
             val holder = adapter.currentViewHolder
-            if (holder != null && holder.playerView.player !== player) holder.attachPlayer()
+            if (holder != null && holder.playerView.player !== player) adapter.showAsCurrent(holder)
 
             if (RTVariable.REELS_PLAYING_POSITION == 0L) {
                 RTVariable.REELS_PLAYING_POSITION = 0L
@@ -1425,8 +1404,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 holder?.hideThumbnail()
                 startProgressUpdates()
             }
-            val currentReel = currentReelsList.getOrNull(position)
-            com.app.hihlo.utils.ViewCountHelper.markReelSeen(context, currentReel?.id, currentReel?.creatorId)
+            // markReelSeen is already called in onPageSelected (it parses the login JSON).
         } catch (e: Exception) {
             Log.e("REELS_EXO", "Error in playVideo: ${e.message}", e)
         }
@@ -1436,7 +1414,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel2.getHomeLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Home success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "Home success")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             // ✅ SAVE EVERYTHING IN VIEWMODEL
@@ -1466,7 +1444,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getSendGiftLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "sent coins user success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "sent coins user success")
                     if (it.data?.status == 1) {
                         showCustomDialogWithBinding(
                             requireContext(), "Send Successfully!",
@@ -1497,7 +1475,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getDeleteReelLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "delete reel success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "delete reel success")
 
                     if (it.data?.status == 1) {
                         // The old code removed from `reelsList`, which is never filled in the
@@ -1537,7 +1515,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getCoinDetailsLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "coins details success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "coins details success")
                     if (it.data?.status == 1) {
                         totalAvailableCoins = it.data.payload.coins
                     } else {
@@ -1581,18 +1559,9 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                         val newReels = data.payload.reels ?: mutableListOf()
 
                         if (newReels.isNotEmpty()) {
-                            // Warm the first HLS media chunk for each video in this API page.
-                            // The shared cache is also used by the active reels ExoPlayer.
-                            FeedPlayer.prebufferPage(
-                                requireContext().applicationContext,
-                                newReels.map { reel ->
-                                    com.app.hihlo.model.home.response.Post(
-                                        asset_type = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) "I" else "V",
-                                        playback_url = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) null else reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
-                                    )
-                                },
-                                pageSize = newReels.size
-                            )
+                            // No whole-page prefetch here any more: it used the Home feed's
+                            // ExoPlayers (extra decoders) and competed with the visible reel.
+                            // The pool preloads next / previous; prefetchBeyondPool warms 2 more.
 
                             if (currentPage == 1) {
                                 // First page → full reset
@@ -1614,19 +1583,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                         activateReelPlayer(restoredPosition)
                                         val rv = binding.viewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView
                                         val holder = rv?.findViewHolderForAdapterPosition(restoredPosition) as? ReelAdapter.ReelViewHolder
-                                        if (holder != null) {
-                                            holder.showThumbnail()
-                                            holder.showLoader()
-                                            holder.playerView.isVisible = true
-                                            holder.playerView.alpha = 0f
-                                            holder.playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                            holder.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                            holder.attachPlayer()
-                                            adapter.applyCornerRadiusToViewHolder(holder)
-                                            holder.updateMuteIcon()
-                                            holder.updateProgress(0f)
-                                            adapter.currentViewHolder = holder
-                                        }
+                                        if (holder != null) adapter.showAsCurrent(holder)
                                         restoredReel.lastPlaybackPosition = 0L
                                         RTVariable.REELS_PLAYING_POSITION = 0L
                                         playVideo(restoredReel.mediaUrl(), 0L, restoredPosition)
@@ -1775,7 +1732,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getPostCommentLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Reel post comment success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "Reel post comment success")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             isCommentPosted = true
@@ -1813,7 +1770,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getReplyToCommentLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Reel reply to comment success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "Reel reply to comment success")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             isCommentPosted = true
@@ -1847,7 +1804,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getLikeReelLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Reel reply to comment success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "Reel reply to comment success")
                     if (it.data?.status != 1) {
                         Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
                             .show()
@@ -1905,7 +1862,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getFollowUserLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "follow user success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "follow user success")
                     if (it.data?.status != 1) {
                         Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
                             .show()
@@ -1926,7 +1883,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getUnfollowUserLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "follow user success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "follow user success")
                     if (it.data?.status != 1) {
                         Toast.makeText(requireContext(), "${it.data?.message}", Toast.LENGTH_SHORT)
                             .show()
@@ -1947,7 +1904,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel6.getStatusLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Status success: ${Gson().toJson(it)}")
+                    Log.e("TAG", "Status success")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             statusListGlobal = it.data.payload
@@ -2365,6 +2322,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             exoPlayer.pause()
         }
         if (::reelPool.isInitialized) reelPool.pauseAll()
+        com.app.hihlo.utils.ReelCachePrefetcher.cancel()
         val position = binding.viewPager.currentItem
         UserDataManager.setReelsPosition(requireContext(), position)
         super.onPause()

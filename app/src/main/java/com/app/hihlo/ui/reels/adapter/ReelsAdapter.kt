@@ -91,6 +91,83 @@ class ReelAdapter(
         exoPlayer = player
     }
 
+    /**
+     * Pool lookup set by ReelsFragment: (position) -> (player, url) already prepared for that
+     * reel, or null. Lets the next / previous pages show their real first frame while the user
+     * is still dragging (Instagram behaviour) instead of a black page or a cover image.
+     */
+    var poolPlayerFor: ((Int) -> Pair<ExoPlayer, String>?)? = null
+
+    // Which page currently has each player's video surface. A player renders to one surface
+    // only, so when a page takes a player the previous page must let go of it.
+    private val surfaceOwner = HashMap<ExoPlayer, ReelViewHolder>()
+
+    /**
+     * Give every bound page the pool player prepared for it (paused, first frame shown) and
+     * take players away from pages that are no longer in the pool window. Cheap: no rebind.
+     * Call after the pool window moves (page selected, list replaced).
+     */
+    fun syncPoolPlayers() {
+        val rv = attachedRecyclerView ?: return
+        val holders = (0 until rv.childCount).mapNotNull {
+            rv.getChildViewHolder(rv.getChildAt(it)) as? ReelViewHolder
+        }
+        // Detach first, so a player moving to another page is never on two surfaces.
+        val wanted = holders.associateWith { h ->
+            val pos = h.bindingAdapterPosition
+            if (pos == RecyclerView.NO_POSITION || h.isImageReel) null else poolPlayerFor?.invoke(pos)
+        }
+        wanted.forEach { (h, target) ->
+            if (target == null || !h.isAttachedTo(target.first, target.second)) h.detachPlayer()
+        }
+        wanted.forEach { (h, target) ->
+            val pos = h.bindingAdapterPosition
+            if (target != null) {
+                h.attachPlayer(target.first, target.second)
+                h.playerView.isVisible = true
+                h.playerView.alpha = 1f
+                if (pos != currentPlayingPosition) h.showThumbnail()
+            } else if (pos != currentPlayingPosition) {
+                h.playerView.isVisible = false
+                h.playerView.alpha = 0f
+                h.showThumbnail()
+            }
+        }
+    }
+
+    /**
+     * Make [holder] the visible, playing page. If its pool player is already on its surface
+     * with a frame drawn, nothing is hidden or re-attached, so the swipe ends with no flash.
+     */
+    fun showAsCurrent(holder: ReelViewHolder) {
+        currentViewHolder = holder
+        if (holder.isImageReel) {
+            // Photo reel: no video. Do not take a neighbour's player off its page.
+            holder.detachPlayer()
+            holder.playerView.isVisible = false
+            holder.hideLoader()
+            holder.updateMuteIcon()
+            return
+        }
+        holder.playerView.isVisible = true
+        holder.playerView.alpha = 1f
+        holder.playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+        holder.playerView.resizeMode = currentResizeMode
+        val target = poolPlayerFor?.invoke(holder.bindingAdapterPosition)
+        if (target != null && target.first === exoPlayer) {
+            if (!holder.isAttachedTo(target.first, target.second)) {
+                holder.attachPlayer(target.first, target.second)
+            }
+        } else if (holder.playerView.player !== exoPlayer) {
+            holder.attachPlayer()
+        }
+        if (holder.hasFrame()) holder.hideThumbnail() else holder.showThumbnail()
+        holder.hideLoader()
+        applyCornerRadiusToViewHolder(holder)
+        holder.updateMuteIcon()
+        holder.updateProgress(0f)
+    }
+
     // Login JSON was parsed from SharedPreferences several times per bind (jank while swiping).
     private var cachedLogin: LoginResponse? = null
     private fun login(context: android.content.Context): LoginResponse? {
@@ -201,11 +278,12 @@ class ReelAdapter(
             }
 
             override fun onRenderedFirstFrame() {
-                if (bindingAdapterPosition == currentPlayingPosition) {
-                    playerView.alpha = 1f
-                    hideLoader()
-                    hideThumbnail()
-                }
+                // This listener only sits on the player attached to THIS page, so the frame is
+                // on this page's surface: the cover can go, also for a preloaded neighbour.
+                if (playerView.player === listenerPlayer) frameDrawn = true
+                playerView.alpha = 1f
+                hideLoader()
+                hideThumbnail()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -528,16 +606,29 @@ class ReelAdapter(
                     showThumbnail()
                     hideLoader()
                     playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    if (playerView.player != exoPlayer) {
-                        attachPlayer()
-                    }
+                    val poolUrl = poolPlayerFor?.invoke(adapter_position)
+                        ?.takeIf { it.first === exoPlayer }?.second
+                    attachPlayer(exoPlayer, poolUrl)
+                    if (hasFrame()) hideThumbnail()
                     currentViewHolder = this
                 } else {
-                    detachPlayer()
-                    playerView.isVisible = false
-                    playerView.alpha = 0f
+                    // Neighbour page: if the pool already prepared its reel, put that player on
+                    // this page now so the swipe reveals the real first frame, not a black page.
+                    val preloaded = if (boundIsImage) null else poolPlayerFor?.invoke(adapter_position)
+                    if (preloaded != null) {
+                        if (!isAttachedTo(preloaded.first, preloaded.second)) {
+                            detachPlayer()
+                            attachPlayer(preloaded.first, preloaded.second)
+                        }
+                        playerView.isVisible = true
+                        playerView.alpha = 1f
+                    } else {
+                        detachPlayer()
+                        playerView.isVisible = false
+                        playerView.alpha = 0f
+                    }
                     hideLoader()
-                    // Show the cover so a fast swipe never reveals an empty/black page.
+                    // Cover stays on top until the first frame is drawn (see onRenderedFirstFrame).
                     if (!boundIsImage) showThumbnail()
                     userDetailsLayout.isVisible = true
                     sideOptionsRecycler.isVisible = true
@@ -548,7 +639,9 @@ class ReelAdapter(
                 }
                 getSelected(it, reel.id, position, reels[position].isLiked)
             }
-            sideOptionsRecycler.adapter = sideOptionAdapter
+            // swapAdapter keeps the inner item views (same view type) instead of inflating
+            // the side buttons again on every bind.
+            sideOptionsRecycler.swapAdapter(sideOptionAdapter, false)
 
             val isMuted = UserDataManager.isReelMute(itemView.context)
             if (isMuted) {
@@ -671,17 +764,44 @@ class ReelAdapter(
         }
 
         private var listenerPlayer: ExoPlayer? = null
+        private var attachedUrl: String? = null
+        // True once the attached player has drawn a frame on this page's surface.
+        private var frameDrawn = false
 
-        fun attachPlayer() {
-            listenerPlayer?.removeListener(playerListener)
-            listenerPlayer = exoPlayer
-            playerView.player = exoPlayer
-            exoPlayer.addListener(playerListener)
+        val isImageReel: Boolean get() = boundIsImage
+
+        fun hasFrame(): Boolean = frameDrawn && playerView.player === listenerPlayer
+
+        fun isAttachedTo(player: ExoPlayer, url: String?): Boolean =
+            playerView.player === player && listenerPlayer === player &&
+                surfaceOwner[player] === this && attachedUrl == url
+
+        fun attachPlayer(player: ExoPlayer = exoPlayer, url: String? = null) {
+            if (playerView.player === player && listenerPlayer === player && surfaceOwner[player] === this) {
+                if (url != null && url != attachedUrl) {
+                    // Same pool player but a different reel loaded into it: wait for its frame.
+                    if (attachedUrl != null) frameDrawn = false
+                    attachedUrl = url
+                }
+                return
+            }
+            if (listenerPlayer != null) detachPlayer()
+            // Take the player away from the page that had it (e.g. a cached, off-screen page).
+            surfaceOwner[player]?.takeIf { it !== this }?.detachPlayer()
+            surfaceOwner[player] = this
+            listenerPlayer = player
+            attachedUrl = url
+            frameDrawn = false
+            playerView.player = player
+            player.addListener(playerListener)
         }
 
         fun detachPlayer() {
+            listenerPlayer?.let { if (surfaceOwner[it] === this) surfaceOwner.remove(it) }
             listenerPlayer?.removeListener(playerListener)
             listenerPlayer = null
+            attachedUrl = null
+            frameDrawn = false
             playerView.player = null
         }
 
@@ -701,9 +821,7 @@ class ReelAdapter(
             reelImageView.animate().cancel()
             val thumb = boundThumb
             // Never put the cover on top of a video that is already showing frames.
-            val videoAlreadyShowing = playerView.player === exoPlayer &&
-                exoPlayer.playbackState == Player.STATE_READY &&
-                bindingAdapterPosition == currentPlayingPosition
+            val videoAlreadyShowing = hasFrame()
             if (boundIsImage) return
             if (thumb.isNullOrBlank() || videoAlreadyShowing) {
                 // No poster available: PlayerView retains the last decoded frame.

@@ -5,6 +5,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.TrackGroupArray
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 
 /**
@@ -15,11 +20,48 @@ import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
  * swipe only hands over the surface and calls play() - no prepare() on the swipe path.
  *
  * Re-uses VideoCacheManager (LRU SimpleCache) and VideoStreamingSourceFactory (HLS / MP4).
+ *
+ * Only the CURRENT player buffers up to the full 10 s. The next / previous players stop
+ * loading once they hold [PRELOAD_BUFFER_US] of media (like Instagram, which preloads only
+ * the start of the next reels), so they no longer compete with the reel on screen for
+ * bandwidth. A player that becomes current resumes normal buffering at once.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class ReelPlayerPool(context: Context, poolSize: Int = 3) {
 
-    private class Slot(val player: ExoPlayer) {
+    /**
+     * Wraps DefaultLoadControl. While [active] is false (a preloaded neighbour), loading stops
+     * after [PRELOAD_BUFFER_US] so the visible reel gets the bandwidth.
+     * Called on the playback thread, hence @Volatile.
+     */
+    private class ReelLoadControl(private val delegate: DefaultLoadControl) : LoadControl by delegate {
+        @Volatile
+        var active: Boolean = false
+
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+            if (!active && parameters.bufferedDurationUs >= PRELOAD_BUFFER_US) return false
+            return delegate.shouldContinueLoading(parameters)
+        }
+
+        // Forwarded explicitly: these are Java default methods whose fallbacks throw.
+        override fun onPrepared(playerId: PlayerId) = delegate.onPrepared(playerId)
+        override fun onTracksSelected(
+            parameters: LoadControl.Parameters,
+            trackGroups: TrackGroupArray,
+            trackSelections: Array<out ExoTrackSelection?>
+        ) = delegate.onTracksSelected(parameters, trackGroups, trackSelections)
+        override fun onStopped(playerId: PlayerId) = delegate.onStopped(playerId)
+        override fun onReleased(playerId: PlayerId) = delegate.onReleased(playerId)
+        override fun getAllocator(): Allocator = delegate.allocator
+        override fun getBackBufferDurationUs(playerId: PlayerId): Long =
+            delegate.getBackBufferDurationUs(playerId)
+        override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
+            delegate.retainBackBufferFromKeyframe(playerId)
+        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
+            delegate.shouldStartPlayback(parameters)
+    }
+
+    private class Slot(val player: ExoPlayer, val loadControl: ReelLoadControl) {
         var index: Int = -1
         var url: String? = null
     }
@@ -32,16 +74,21 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
         .setInitialBitrateEstimate(1_500_000L)
         .build()
 
-    private val slots: List<Slot> = List(poolSize) { Slot(createPlayer()) }
+    private val slots: List<Slot> = List(poolSize) {
+        val loadControl = ReelLoadControl(createDefaultLoadControl())
+        Slot(createPlayer(loadControl), loadControl)
+    }
 
-    private fun createPlayer(): ExoPlayer {
-        val loadControl = DefaultLoadControl.Builder()
+    private fun createDefaultLoadControl(): DefaultLoadControl =
+        DefaultLoadControl.Builder()
             // min, max, playback start, rebuffer start
             .setBufferDurationsMs(2_500, 10_000, 500, 1_500)
             // keep a little already-played data so REPEAT_MODE_ONE loops / swipe-back are instant
             .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+
+    private fun createPlayer(loadControl: LoadControl): ExoPlayer {
         return ExoPlayer.Builder(app)
             .setBandwidthMeter(bandwidthMeter)
             .setLoadControl(loadControl)
@@ -79,6 +126,7 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
 
         slots.forEach { slot ->
             val isCurrent = slot.index == current && slot.index in wanted
+            slot.loadControl.active = isCurrent
             if (!isCurrent) slot.player.playWhenReady = false
         }
     }
@@ -95,6 +143,9 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
     /** Player that holds [index], or null (image reel / not loaded). */
     fun playerFor(index: Int): ExoPlayer? = slots.firstOrNull { it.index == index }?.player
 
+    /** URL currently loaded for [index], or null. Lets a page tell if its player got new media. */
+    fun urlFor(index: Int): String? = slots.firstOrNull { it.index == index }?.url
+
     fun pauseAll() {
         slots.forEach { it.player.playWhenReady = false }
     }
@@ -106,10 +157,16 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
             it.player.clearMediaItems()
             it.index = -1
             it.url = null
+            it.loadControl.active = false
         }
     }
 
     fun release() {
         slots.forEach { it.player.release() }
+    }
+
+    private companion object {
+        /** How much of a neighbouring (not visible) reel to buffer ahead of the swipe. */
+        const val PRELOAD_BUFFER_US = 2_500_000L
     }
 }
