@@ -31,6 +31,7 @@ import com.app.hihlo.utils.ImageThumbnailUtils
 import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.MultipartUtils
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -190,10 +191,18 @@ class PersistentMediaUploadWorker(
 
             val resolvedAssetType = if (assetType == "V") "V" else MultipartUtils.resolveAssetType(normalizedFiles)
             val repository = ApiRepository()
+            // Multipart progress callbacks can fire for every OkHttp buffer write.
+            // Persist only when the visible percentage changes to avoid flooding WorkManager's DB.
+            val lastReportedProgress = AtomicInteger(-1)
             val progressCallback: (Long, Long) -> Unit = { written, total ->
-                val uploadPercent = (written.coerceAtMost(total) * 100L / total.coerceAtLeast(1L)).toInt()
+                val uploadPercent = (
+                    written.coerceIn(0L, total.coerceAtLeast(1L)) * 100L /
+                        total.coerceAtLeast(1L)
+                    ).toInt()
                 val overall = 15 + uploadPercent * 83 / 100
-                setProgressAsync(workDataOf(KEY_PROGRESS to overall, KEY_STAGE to "uploading"))
+                if (lastReportedProgress.getAndSet(overall) != overall) {
+                    setProgressAsync(workDataOf(KEY_PROGRESS to overall, KEY_STAGE to "uploading"))
+                }
             }
 
             setProgress(workDataOf(KEY_PROGRESS to 15, KEY_STAGE to "uploading"))
