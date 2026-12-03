@@ -497,8 +497,9 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
         // Show social links for own profile
         refreshSocialLinks()
 
-        if (viewModel.isMyProfileLoaded && viewModel.cachedMyProfileResponse != null) {
-            val data = viewModel.cachedMyProfileResponse!!
+        val cachedProfile = viewModel.cachedMyProfileResponse
+        if (viewModel.isMyProfileLoaded && cachedProfile != null) {
+            val data = cachedProfile
             setCountData(
                 data.payload.userDetails.posts_count,
                 data.payload.userDetails.followers_count,
@@ -984,7 +985,7 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
                 .into(binding.coverPhoto)
         }
 
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             delay(300)
             if (UserPreference.navigatedToMyProfile) {
                 UserPreference.navigatedToMyProfile = false
@@ -1468,6 +1469,14 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
         ProcessDialog.showDialog(requireContext(), true)
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     val urlCdn = Preferences.getCustomModelPreference<LoginResponse>(
@@ -1507,6 +1516,10 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 ex.printStackTrace()
             }
@@ -1701,7 +1714,7 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
                     }
 
                     UCrop.REQUEST_CROP -> {
-                        val resultUri = UCrop.getOutput(data!!)
+                        val resultUri = data?.let { UCrop.getOutput(it) }
                         Log.i("TAG", "onActivityResult: " + resultUri)
                         val file = MediaUtils.uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                         uploadImage(file, "I")
@@ -1717,7 +1730,7 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
                     findNavController().navigate(R.id.action_profileFragment_to_addReelFragment)
 
                 } else if (requestCode == UCrop.REQUEST_CROP) {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     if (resultUri != null) {
                         // get cropped image info
                         val extras = data.extras

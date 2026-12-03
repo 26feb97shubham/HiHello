@@ -153,7 +153,7 @@ abstract class BaseNewActivity<T : ViewDataBinding, V : BaseViewModel>(
         } else {
             showToast(getString(R.string.please_click_back_again_to_exit))
             doubleBackToExitPressedOnce = true
-            Handler(Looper.myLooper()!!).postDelayed({
+            Handler(Looper.getMainLooper()).postDelayed({
                 doubleBackToExitPressedOnce = false
             }, 3000)
         }

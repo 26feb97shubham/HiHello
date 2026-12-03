@@ -109,7 +109,20 @@ class PostImagePagerAdapter(
 
     // ================= NEW MULTI-PHOTO CROP CODE =================
 
-    @SuppressLint("ThreadConstraint")
+    private fun decodeSampled(context: Context, uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_DECODE_SIDE) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }
+
+    /** Runs on a background thread: decodes, crops and compresses every selected photo. */
+    @androidx.annotation.WorkerThread
     fun getCroppedFiles(
         context: Context,
         cropRects: Map<Int, RectF>,
@@ -131,11 +144,9 @@ class PostImagePagerAdapter(
                 // Do NOT use ZoomableImageView.getCroppedBitmap()
                 // ============================================================
 
-                val bitmap = BitmapFactory.decodeStream(context.contentResolver.openInputStream(images[i]))
-
-                if (bitmap == null) {
-                    continue
-                }
+                // Sampled decode (max side ~MAX_DECODE_SIDE) instead of full resolution, with the
+                // streams closed (HH-009). Crop maths below is proportional, so the result is the same.
+                val bitmap = decodeSampled(context, images[i]) ?: continue
 
                 // ============================================================
                 // 2. Get saved crop rectangle for this photo
@@ -289,4 +300,8 @@ class PostImagePagerAdapter(
         return files
     }
 
+    companion object {
+        /** Longest side kept when preparing multi-photo posts; enough for 1080p feeds. */
+        private const val MAX_DECODE_SIDE = 2160
+    }
 }

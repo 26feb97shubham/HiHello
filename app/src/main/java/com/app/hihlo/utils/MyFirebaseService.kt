@@ -43,7 +43,6 @@ class MyFirebaseService : FirebaseMessagingService() {
 
     override fun onNewToken(newToken: String) {
         super.onNewToken(newToken)
-        Log.i("TAG", "onNewToken: $newToken")
         Preferences.setStringPreference(applicationContext, FCM_TOKEN, newToken)
     }
 
@@ -58,7 +57,6 @@ class MyFirebaseService : FirebaseMessagingService() {
         callType = data["callType"]
 
         Log.i("TAG", "onMessageReceived: $title - $message")
-        Log.i("TAG", "onMessageReceived: ${Gson().toJson(remoteMessage)}")
         if (callStatusType=="incoming_call"){
             val agoraToken = data["agoraToken"] ?: ""
             val channelName = data["channelName"] ?: ""
@@ -70,7 +68,6 @@ class MyFirebaseService : FirebaseMessagingService() {
             val callUserName = data["callerUserName"]?:""
             val callCountry = data["callerCountry"]
             val callCity = data["callerCity"]
-            Log.e("MyFirebaseService", "inviteForVideoCall: agoraToken: $agoraToken, channelName: $channelName, callerId: $callerId, callerName: $callerName, uId: $uId, callType: $callType, callerImage: $callerImage, callUserName: $callUserName, callCity: $callCity, callCountry: $callCountry")
 //            sendNotification(message, title, agoraToken, channelName, callerId, callerName, callerImage)
             inviteForVideoCall(agoraToken, channelName, callerId, callerName, uId, callType, callerImage,callUserName,"$callCity, $callCountry")
 //            inviteForAudioCall(agoraToken, channelName, callerId, callerName, uId)
@@ -81,10 +78,10 @@ class MyFirebaseService : FirebaseMessagingService() {
             val mainHandler = Handler(Looper.getMainLooper())
             mainHandler.post {
                 if (isForegroundServiceRunning(applicationContext, OnClearFromRecentService::class.java) && !isAppOnForeground(applicationContext)) {
-                    val intent = Intent("app_background_action")
+                    val intent = Intent("app_background_action").setPackage(packageName)
                     sendBroadcast(intent)
-                } else if (AppStateLiveData.instance.getIsForeground().value != null && !AppStateLiveData.instance.getIsForeground().value!!) {
-                    val intent = Intent("app_background_action")
+                } else if (AppStateLiveData.instance.getIsForeground().value == false) {
+                    val intent = Intent("app_background_action").setPackage(packageName)
                     sendBroadcast(intent)
                 }
                 else {
@@ -141,7 +138,52 @@ class MyFirebaseService : FirebaseMessagingService() {
         bundle.putString(OTHER_USER_ID, callerId)
         bundle.putString(USER_NAME,callUserName)
         bundle.putString(CITY_COUNTRY,cityCountry)
-        launchActivityWithBundle(OldIncomingCallActivity::class.java, bundle)
+        if (isAppOnForeground(applicationContext)) {
+            launchActivityWithBundle(OldIncomingCallActivity::class.java, bundle)
+        } else {
+            // Android 10+ blocks Activity starts from the background, so an incoming call
+            // from a background push is shown as a full-screen call notification (HH-003).
+            showIncomingCallNotification(callerName, callType, bundle)
+        }
+    }
+
+    private fun showIncomingCallNotification(callerName: String, callType: String, extras: Bundle) {
+        val channelId = "incoming_call_channel"
+        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(channelId, "Incoming calls", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val callIntent = Intent(this, OldIncomingCallActivity::class.java).apply {
+            putExtras(extras)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            INCOMING_CALL_NOTIFICATION_ID,
+            callIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val callLabel = if (callType == "audio") "Incoming audio call" else "Incoming video call"
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_push_notification_bell)
+            .setContentTitle(callerName.ifBlank { "HiHello" })
+            .setContentText(callLabel)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setAutoCancel(true)
+            .setOngoing(true)
+            .setTimeoutAfter(INCOMING_CALL_TIMEOUT_MS)
+            .setContentIntent(pendingIntent)
+            .setFullScreenIntent(pendingIntent, true)
+            .build()
+        notificationManager.notify(INCOMING_CALL_NOTIFICATION_ID, notification)
+    }
+
+    companion object {
+        private const val INCOMING_CALL_NOTIFICATION_ID = 9101
+        private const val INCOMING_CALL_TIMEOUT_MS = 45_000L
     }
 
     private fun showNotificationNormal(title: String, message: String, data: Map<String, String>) {
@@ -177,7 +219,6 @@ class MyFirebaseService : FirebaseMessagingService() {
       //  val channelName = data["channelName"] ?: ""
 
 
-        Log.e("MyFirebaseService", "inviteForVideoCall: agoraToken: $agoraToken, channelName: $channelName, callerId: $callerId, callerName: $callerName, uId: $uId, callType: $callType, callerImage: $callerImage, callUserName: $callUserName, callCity: $callCity, callCountry: $callCountry")
         var intentNew = Intent()
         if(callStatusType=="incoming_call"){
 //            intentNew = Intent(this, SingleVideoCallActivity::class.java).apply {

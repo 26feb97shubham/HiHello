@@ -455,7 +455,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
                                 viewModel2.commentPayloadCache = newPayload
                                 CommentPrefs.savePayload(
                                     requireContext(),
-                                    postId.toInt(),
+                                    postId,
                                     newPayload
                                 )
                                 if (::commentsBottomSheetFragment.isInitialized &&
@@ -469,7 +469,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
                                 isLoadMore = false
                                 val oldPayload =
                                     viewModel2.commentPayloadCache
-                                        ?: CommentPrefs.getPayload(requireContext(), postId.toInt())
+                                        ?: CommentPrefs.getPayload(requireContext(), postId)
 
                                 if (oldPayload != null) {
                                     val (mergedList, newItemsOnly) =
@@ -484,7 +484,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
                                     viewModel2.commentPayloadCache = updatedPayload
                                     CommentPrefs.savePayload(
                                         requireContext(),
-                                        postId.toInt(),
+                                        postId,
                                         updatedPayload
                                     )
 
@@ -502,7 +502,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
                                     viewModel2.commentPayloadCache = newPayload
                                     CommentPrefs.savePayload(
                                         requireContext(),
-                                        postId.toInt(),
+                                        postId,
                                         newPayload
                                     )
                                 }
@@ -513,7 +513,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
                                 CommentPrefs.clear(requireContext())
                                 CommentPrefs.savePayload(
                                     requireContext(),
-                                    postId.toInt(),
+                                    postId,
                                     newPayload
                                 )
                                 openCommentsBottomSheet(newPayload)
@@ -926,7 +926,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
     }
 
     private fun sharePost(imageUrl: String) {
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             try {
                 val imageFile = File(requireContext().cacheDir, "shared_image.jpg")
 

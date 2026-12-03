@@ -32,6 +32,7 @@ class ContactUsViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     contactUsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

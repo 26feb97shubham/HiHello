@@ -43,20 +43,10 @@ interface ApiServices {
             readTimeoutInSec: Long = 30,
             writeTimeoutInSec: Long = 60,
         ): ApiServices {
-            val client = OkHttpClient.Builder()
-            val loggingInterceptor = HttpLoggingInterceptor { message ->
-                logD("okhttp:: $message")
-            }
-            loggingInterceptor.level = HttpLoggingInterceptor.Level.BODY
-            client.addInterceptor(loggingInterceptor)
-
-            val headersInterceptor = Interceptor { chain ->
-                val original = chain.request()
-                val requestBuilder = original.newBuilder()
-                val request = requestBuilder.build()
-                chain.proceed(request)
-            }
-            client.addInterceptor(headersInterceptor)
+            // Derived from the shared app client: one connection pool and dispatcher, and its
+            // logging is BASIC in debug builds and NONE in release (HH-001, HH-017).
+            // Request/response bodies are never logged: they carry passwords and session data.
+            val client: OkHttpClient.Builder = com.app.hihlo.network_call.RetrofitBuilder.baseClient.newBuilder()
 
             client.connectTimeout(connectTimeoutInSec, TimeUnit.SECONDS)
             client.readTimeout(readTimeoutInSec, TimeUnit.SECONDS)

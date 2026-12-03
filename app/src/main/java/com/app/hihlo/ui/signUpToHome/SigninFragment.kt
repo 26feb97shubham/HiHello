@@ -65,7 +65,7 @@ class SigninFragment :
     }
 
     private fun setObserver() {
-        mViewModel.loginResponse.observe(this) { event ->
+        mViewModel.loginResponse.observe(viewLifecycleOwner) { event ->
             val response = event?.peekContent() ?: return@observe
             val payload = response.payload
             if (payload != null) {
@@ -86,7 +86,7 @@ class SigninFragment :
             mViewModel.loginResponse.value = null
         }
 
-        mViewModel.socialLoginResponse.observe(this) {
+        mViewModel.socialLoginResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 it.peekContent().payload?.let { data ->
                     Preferences.setStringPreference(requireContext(), IS_LOGIN, "2")

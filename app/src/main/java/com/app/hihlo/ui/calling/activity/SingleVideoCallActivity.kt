@@ -302,7 +302,6 @@ class SingleVideoCallActivity :BaseActivity<ActivitySingleVideoCallBinding>(), C
 
         binding.callTime.text = "Ringing..."
 //        uid = intent?.getStringExtra(U_ID).toString().toInt()
-        Log.i(TAG, "onCreate: incoming details"+agoraToken+"   "+channelName)
         Log.i(TAG, "callerImage "+callerImage)
         binding.personName.text = callerName
 //        binding.tvUserName.text = callUserName
@@ -899,7 +898,6 @@ class SingleVideoCallActivity :BaseActivity<ActivitySingleVideoCallBinding>(), C
                 }
             }
             updateSpeakerButtonVisibility()
-            Log.i(TAG, "joinCall incoming: "+agoraToken)
             Log.i(TAG, "joinCall: "+channelName)
             val result = mRtcEngine?.joinChannel(agoraToken, channelName, Preferences.getCustomModelPreference<LoginResponse>(this@SingleVideoCallActivity, LOGIN_DATA)?.payload?.userId?.toInt() ?: 0, options)
             Log.d(TAG, "joinChannel Result: $result")
@@ -1199,6 +1197,12 @@ class SingleVideoCallActivity :BaseActivity<ActivitySingleVideoCallBinding>(), C
             unregisterReceiver(backgroundReceiver)
         } catch (e: java.lang.Exception) {
             e.printStackTrace()
+        }
+        // callEndBroadcast is registered in onResume and was never unregistered (HH-016).
+        try {
+            if (::callEndBroadcast.isInitialized) unregisterReceiver(callEndBroadcast)
+        } catch (e: IllegalArgumentException) {
+            Log.w("TAG", "callEndBroadcast was not registered", e)
         }
         mRtcEngine?.stopPreview()
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -1746,7 +1750,7 @@ class SingleVideoCallActivity :BaseActivity<ActivitySingleVideoCallBinding>(), C
                 }
             }
         }
-        enforcementHandler.postDelayed(enforcementRunnable!!, 0)
+        enforcementRunnable?.let { enforcementHandler.postDelayed(it, 0) }
     }
     private fun routeToBluetooth() {
         desiredAudioRoute = "bluetooth"

@@ -154,7 +154,6 @@ class PhoneOtpFragment : Fragment() {
             when (it.status) {
                 Status.SUCCESS -> {
                     ProcessDialog.dismissDialog(true)
-                    Log.e("TAG", "otp fragment success: ${Gson().toJson(it)}")
                     if (it.data?.status==1){
                         Toast.makeText(requireContext(), it.data.message, Toast.LENGTH_SHORT).show()
 //                        uploadMedia()
@@ -231,6 +230,14 @@ class PhoneOtpFragment : Fragment() {
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     // Upload completed successfully
 //                    val imageUrl = "https://$bucketName.s3.amazonaws.com/$objectKey"
@@ -263,6 +270,10 @@ class PhoneOtpFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 // Handle error
                 ex.printStackTrace()
             }
@@ -442,10 +453,10 @@ class PhoneOtpFragment : Fragment() {
         override fun afterTextChanged(editable: Editable) { // TODO Auto-generated method stub
             val text = editable.toString()
             when (currentView.id) {
-                R.id.etOtp1 -> if (text.length == 1) nextView!!.requestFocus()
-                R.id.etOtp2 -> if (text.length == 1) nextView!!.requestFocus()
-                R.id.etOtp3 -> if (text.length == 1) nextView!!.requestFocus()
-                //R.id.etOtp4 -> if (text.length == 1) nextView!!.requestFocus()
+                R.id.etOtp1 -> if (text.length == 1) nextView?.requestFocus()
+                R.id.etOtp2 -> if (text.length == 1) nextView?.requestFocus()
+                R.id.etOtp3 -> if (text.length == 1) nextView?.requestFocus()
+                //R.id.etOtp4 -> if (text.length == 1) nextView?.requestFocus()
             }
         }
 
@@ -469,9 +480,9 @@ class PhoneOtpFragment : Fragment() {
 
     class GenericKeyEvent internal constructor(private val currentView: EditText, private val previousView: EditText?) : View.OnKeyListener{
         override fun onKey(p0: View?, keyCode: Int, event: KeyEvent?): Boolean {
-            if(event!!.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DEL && currentView.id != R.id.etOtp1&& currentView.text.isEmpty()) {
-                previousView!!.text = null
-                previousView.requestFocus()
+            if(event?.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DEL && currentView.id != R.id.etOtp1&& currentView.text.isEmpty()) {
+                previousView?.text = null
+                previousView?.requestFocus()
                 return true
             }
             return false

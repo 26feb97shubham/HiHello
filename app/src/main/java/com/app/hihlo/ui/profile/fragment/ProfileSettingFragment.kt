@@ -160,16 +160,32 @@ class ProfileSettingFragment : Fragment() {
 
         }
     }
+    private var navigationPending = false
+
     private fun navigateTo(actionId: Int, bundle: Bundle? = null) {
         val homeActivity = activity as? HomeActivity
         if (homeActivity?.isDrawerOpen() == true) {
             homeActivity.closeSettingsDrawer()
         }
+        if (navigationPending) return
+        navigationPending = true
         Handler(Looper.getMainLooper()).postDelayed(Runnable {
+            navigationPending = false
+            // Skip if the screen went away during the delay; a double tap queues only one
+            // navigation (HH-034).
+            if (view == null || !viewLifecycleOwner.lifecycle.currentState
+                    .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            ) return@Runnable
             try {
                 findNavController().navigate(actionId, bundle)
             } catch (e: Exception) {
-                (activity as? HomeActivity)?.getNavController()?.navigate(actionId, bundle)
+                try {
+                    (activity as? HomeActivity)?.getNavController()?.navigate(actionId, bundle)
+                } catch (e2: IllegalArgumentException) {
+                    // The activity's NavController is on another destination where this
+                    // action does not exist; skip instead of crashing.
+                    Log.w("ProfileSettingFragment", "Navigation $actionId not available here", e2)
+                }
             }
         },250)
 

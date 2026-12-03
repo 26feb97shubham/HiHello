@@ -1,0 +1,17 @@
+# Commands run in the cloud container on 2026-12-03 (UTC)
+
+$ ./gradlew --no-daemon testS3DebugUnitTest
+timeout: failed to run command './gradlew': Permission denied   (exit 126; gradlew is not executable in git)
+
+$ bash ./gradlew --no-daemon testS3DebugUnitTest
+Error: Could not find or load main class org.gradle.wrapper.GradleWrapperMain   (exit 1; gradle/wrapper/gradle-wrapper.jar is not committed)
+
+$ curl https://dl.google.com/android/repository/repository2-3.xml  -> HTTP 000 (connection refused by network policy)
+$ curl https://maven.google.com/.../com.android.application.gradle.plugin-8.12.3.pom -> HTTP 301 redirect to dl.google.com (blocked)
+$ curl https://services.gradle.org/distributions/ -> 200
+$ curl https://repo1.maven.org/maven2/ -> 200
+
+$ gradle-8.13/bin/gradle --no-daemon testS3DebugUnitTest   (Gradle 8.13 downloaded from services.gradle.org)
+FAILURE: Plugin [id: 'com.android.application', version: '8.12.3'] was not found (exit 1). See gradle-unit-test-attempt.log
+
+$ java -jar detekt-cli-1.23.8-all.jar ...   -> not run: the sandbox policy refused execution of a downloaded binary.

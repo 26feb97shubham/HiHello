@@ -34,6 +34,7 @@ class BlockedUserViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     blockedUsersLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -63,6 +64,7 @@ class BlockedUserViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     unblockUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

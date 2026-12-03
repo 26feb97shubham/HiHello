@@ -28,6 +28,7 @@ class ViewAdsViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     viewAdsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

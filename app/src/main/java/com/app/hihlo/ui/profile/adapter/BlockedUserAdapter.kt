@@ -63,7 +63,9 @@ class BlockedUserAdapter(
             userLocation.text =
                 blockedUsers[position].userDetails.city + ", " + blockedUsers[position].userDetails.country
             followButton.text = "Unblock"
-            val story = storiesList?.find { story -> story.user_id == blockedUsers[position].blockedUserId.toInt() }
+            // Non-numeric ids no longer crash the list (HH-025).
+            val blockedId = blockedUsers[position].blockedUserId.toIntOrNull()
+            val story = blockedId?.let { id -> storiesList?.find { story -> story.user_id == id } }
             userImageCardView.background =
                 if(blockedUsers[position].userDetails.isStoryUploaded==1){
                     if (story != null && story.is_seen == 0) {

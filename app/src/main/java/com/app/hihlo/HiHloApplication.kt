@@ -1,6 +1,5 @@
 package com.app.hihlo
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -26,11 +25,27 @@ class HiHloApplication : Application(), LifecycleObserver {
         }
     }
 
+    /**
+     * Off the main thread: drop server-only secrets from stored sessions (HH-002) and delete
+     * upload staging folders that no live job uses (HH-023). Failures are logged, not fatal,
+     * because the app works without this cleanup.
+     */
+    private fun runStartupMaintenance() {
+        val app = this
+        Thread({
+            runCatching { com.app.hihlo.utils.AccountSessionManager.scrubStoredSecrets(app) }
+                .onFailure { android.util.Log.w("HiHloApplication", "Session scrub failed", it) }
+            runCatching { com.app.hihlo.upload.PersistentMediaUploadManager.sweepOrphanJobs(app) }
+                .onFailure { android.util.Log.w("HiHloApplication", "Upload folder sweep failed", it) }
+        }, "hihlo-startup-maintenance").start()
+    }
+
     override fun onCreate() {
         super.onCreate()
         appContext = this
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         AppLifecycleTracker.init(this)
+        runStartupMaintenance()
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: android.os.Bundle?) {
@@ -67,30 +82,45 @@ class HiHloApplication : Application(), LifecycleObserver {
 }
 
 
-@SuppressLint("StaticFieldLeak")
+/**
+ * Holds only a weak reference to the current [BaseNewActivity] screen, so a finished Activity can
+ * be garbage-collected (HH-014). Callers must handle "no current Activity".
+ */
 object Global {
-    lateinit var baseActivity: Activity
+    private var activityRef: java.lang.ref.WeakReference<Activity>? = null
     var selectedLanguage: String? = IntentConstant.ENGLISH
     private var progressDialog: ProgressDialog? = null
 
+    /** The current screen, or null if it was destroyed or none has been set. */
+    val currentActivity: Activity?
+        get() = activityRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+
     fun setActivity(activity: Activity) {
-        baseActivity = activity
+        if (activityRef?.get() !== activity) {
+            // A dialog shown on the previous Activity must not outlive it.
+            progressDialog?.dismiss()
+            progressDialog = null
+        }
+        activityRef = java.lang.ref.WeakReference(activity)
     }
 
     fun setLanguage(language: String) {
         selectedLanguage = language
     }
 
+    /** Resolves a string without needing an Activity. */
+    fun string(resId: Int): String =
+        (currentActivity ?: HiHloApplication.appContext)?.getString(resId).orEmpty()
+
     fun showProgress(visible: Boolean) {
+        progressDialog?.dismiss()
+        progressDialog = null
         if (visible) {
-            progressDialog?.dismiss()
-            if (!baseActivity.isDestroyed) {
-                progressDialog = ProgressDialog(baseActivity)
-                progressDialog?.setCancelable(false)
-                progressDialog?.show()
+            val activity = currentActivity ?: return
+            progressDialog = ProgressDialog(activity).also {
+                it.setCancelable(false)
+                it.show()
             }
-        } else {
-            progressDialog?.dismiss()
         }
     }
 }

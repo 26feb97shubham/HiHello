@@ -138,6 +138,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
 
     private fun refreshData() {
         Handler(Looper.getMainLooper()).postDelayed({
+            // The screen may be gone after the 1 s delay.
+            if (!isAdded || view == null) return@postDelayed
             creatorsList.clear()
             currentPage = 1
             hitServiceListApi(currentPage, selectedGender)
@@ -234,7 +236,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
 
 
     private fun hitServiceListApi(page: Int, genderId:Int?=null) {
-        Log.e("TAG", "Home success: ${Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken}")
         viewModel.hitHomeDataApi("Bearer "+ Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken, page.toString(), "10", if (genderId==null) "" else genderId.toString())
     }
     private fun setObserver() {
@@ -409,9 +410,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
         if (uri != null) {
             val mimeType = requireContext().contentResolver.getType(uri)
             if (mimeType?.startsWith("video") == true) {
-                val durationInMillis = getVideoDuration(requireContext(), uri)
-                val durationInSeconds = durationInMillis / 1000
-
+                // The duration used to be read here on the main thread (a blocking read for
+                // cloud-backed picker URIs) and was never used; the trim screen reads it (HH-024).
                 UserPreference.seletedUri = Uri.EMPTY
                 val intent = Intent(requireActivity(), TrimVideoActivity::class.java)
                 intent.putExtra("videoUrl",uri.toString())
@@ -447,7 +447,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
                     uploadImage(file, "V")
                 }
                 UCrop.REQUEST_CROP -> {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     Log.i("TAG", "onActivityResult: "+resultUri)
                     val file = MediaUtils.uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                     uploadImage(file, "I")
@@ -546,6 +546,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     // Upload completed successfully
@@ -571,6 +579,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 // Handle error
                 ex.printStackTrace()

@@ -272,6 +272,11 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
     override fun onPause() {
         super.onPause()
         UserPreference.isChatFragmentOpen="0"
+        // Leaving the chat while a voice note is being recorded discards it, the same as the
+        // delete button, so the microphone is released (HH-019).
+        if (isRecording || binding.waveLayout.isVisible) {
+            binding.deleteAudio.performClick()
+        }
         (activity as? HomeActivity)?.applyBottomBarPadding = true
         // Restore default for other screens
         requireActivity().window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
@@ -490,12 +495,19 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
         }
         keyboardLayoutListener = null
         rootView = null
+        // Voice-message playback updates rows of this view every second; stop it with the view
+        // so the runnable never touches a destroyed binding and the player is released.
+        handler.removeCallbacksAndMessages(null)
+        currentPlayer?.release()
+        currentPlayer = null
+        currentAudioPlayingPos = -1
         super.onDestroyView()
         viewModel.stopMessagesListener()
     }
     private fun setObserver() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        // View-scoped so a re-created view does not add a second collector (HH-026).
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.messagesFlow.collect { messages ->
                     Log.i("TAG", "setObserver: "+messages)
                     addMessageInRecyclerView(messages.toMutableList())
@@ -504,7 +516,8 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
         }
         Log.i("TAG", "setObserver: "+otherUserId.toString()+"  "+Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.userId)
         viewModel.startMessagesListener(otherUserId.toString(), Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.userId.toString())
-        lifecycleScope.launch {
+        // Cancelled with the view, so requireContext() after the delay cannot crash (HH-026).
+        viewLifecycleOwner.lifecycleScope.launch {
             delay(500)
             viewModel.hitCoinDetailsApi("Bearer "+ Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken)
             viewModel.hitCheckChatHistoryApi("Bearer "+ Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken, otherUserId.toString())
@@ -745,7 +758,6 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
         viewModel.getGenerateAgoraTokenLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Agora token success: ${Gson().toJson(it)}")
                     if (it.data?.status==1){
                         if (it.data.code == 200){
                             val intent = Intent(requireContext(), OutgoingVideoCallActivity::class.java)
@@ -789,7 +801,7 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
                     if (it.data?.status==1){
                         if (it.data.code == 200){
                             binding.scrollView.fullScroll(View.FOCUS_DOWN)
-                            lifecycleScope.launch {
+                            viewLifecycleOwner.lifecycleScope.launch {
                                 delay(1000)
                                 binding.chatEdittext.requestFocus()
                                 binding.chatEdittext.setSelection(binding.chatEdittext.getLength())
@@ -965,7 +977,7 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
             Log.i("TAG", "addMessageInRecyclerView: "+list)
             adapter.setList(list.toMutableList())
             adapter.notifyDataSetChanged()
-            lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 delay(500)
                 if (isAdded) binding.scrollView.fullScroll(View.FOCUS_DOWN)
             }
@@ -1268,7 +1280,7 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
 //                UserPreference.selectedMediaToUpload = selectedBottomSheetType
 //                findNavController().navigate(R.id.action_profileFragment_to_addReelFragment)
             }else if (requestCode==UCrop.REQUEST_CROP){
-                val resultUri = UCrop.getOutput(data!!)
+                val resultUri = data?.let { UCrop.getOutput(it) }
                 val fileImage = uriToFile(resultUri ?: Uri.EMPTY,requireActivity())
                 uploadImage(fileImage, MediaType.IMAGE.name, "")
             }
@@ -1811,7 +1823,8 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
     }
 
     private fun startTimer() {
-        CoroutineScope(Dispatchers.Main).launch {
+        // Tied to the view: an unscoped CoroutineScope kept updating a destroyed binding (HH-019).
+        viewLifecycleOwner.lifecycleScope.launch {
             while (isRecording) {
                 updateTimerText()
                 delay(1000)
@@ -1884,6 +1897,14 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     // Upload completed successfully
@@ -1916,6 +1937,10 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 // Handle error
                 isRecordingPressed=false
@@ -2001,7 +2026,9 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
 
     override fun onPauseOtherAudio(binding: AdapterChatOtherAudioBinding, s: String, position: Int, prevActivePos:Int) {
         currentAudioPlayingPos=-1
-        pauseAudio(binding.playIcon, binding.idSeekBar, binding.playerTime, currentPlayer!!, binding.pause, position, prevActivePos)
+        // A pause can arrive before any player was created (HH-030).
+        val player = currentPlayer ?: return
+        pauseAudio(binding.playIcon, binding.idSeekBar, binding.playerTime, player, binding.pause, position, prevActivePos)
     }
     private fun updateButtonVisibility(activePosition: Int, prevActivePos:Int) {
         if (isAdded){

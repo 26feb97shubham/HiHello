@@ -177,7 +177,7 @@ class RoundedBottomSheet : BottomSheetDialogFragment() {
                 val bundle = Bundle().apply {
                     putParcelableArrayList("storyList", ArrayList(stories ?: emptyList()))
                     putParcelable("myStoryData", myStory)
-                    putInt("position", storyPosition!!)
+                    putInt("position", storyPosition ?: 0)
                 }
                 try {
                     dismiss()

@@ -9,8 +9,8 @@ object SnackBarUtils {
 
     fun displayError(context: Context, exception: HttpException) {
         try {
-            GsonUtil.mGsonInstance = Gson()
-            val errorBody = GsonUtil.mGsonInstance!!.fromJson(
+            val gson = Gson().also { GsonUtil.mGsonInstance = it }
+            val errorBody = gson.fromJson(
                 exception.response()?.errorBody()?.charStream(), ErrorBean::class.java
             )
             val message = errorBody.message ?: errorBody.msg ?: errorBody.error ?: ""

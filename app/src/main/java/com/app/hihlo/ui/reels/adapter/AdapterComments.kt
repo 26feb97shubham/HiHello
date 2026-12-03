@@ -120,7 +120,8 @@ class AdapterComments(
                 replies = displayReplies.toMutableList(),
                 stories,
                 onReplySelect = { comment_id ->
-                    onReplySelected(comment_id.toInt())
+                    // Ignore a reply tap whose id is not numeric instead of crashing (HH-025).
+                    comment_id.toIntOrNull()?.let { onReplySelected(it) }
                 },
                 onDeleteClick = { replyId ->
                     RTVariable.INNER_COMMENT_POSITION = position

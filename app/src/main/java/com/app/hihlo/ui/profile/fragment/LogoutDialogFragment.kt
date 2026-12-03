@@ -65,6 +65,8 @@ class LogoutDialogFragment : DialogFragment() {
         if (currentSession != null) {
             com.app.hihlo.utils.AccountSessionManager.saveSession(requireContext(), currentSession)
         }
+        // Uploads queued by this account must not run after it signs out (HH-008).
+        com.app.hihlo.upload.PersistentMediaUploadManager.cancelAll(requireContext())
         Preferences.removeAllPreferencesExcept(requireContext(), listOf(FCM_TOKEN, com.app.hihlo.preferences.SAVED_ACCOUNTS_LIST))
         Preferences.setStringPreference(requireContext(), com.app.hihlo.preferences.IS_LOGIN, "0")
         val intent = Intent(requireContext(), SignupFlowActivity::class.java)

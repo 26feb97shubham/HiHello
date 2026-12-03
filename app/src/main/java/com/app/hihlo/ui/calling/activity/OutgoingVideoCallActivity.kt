@@ -374,7 +374,7 @@ class OutgoingVideoCallActivity : BaseActivity<ActivityOutgoingVideoCallBinding>
                 }
             }
         }
-        enforcementHandler.postDelayed(enforcementRunnable!!, 0)
+        enforcementRunnable?.let { enforcementHandler.postDelayed(it, 0) }
     }
     private fun routeToBluetooth() {
         desiredAudioRoute = "bluetooth"
@@ -540,13 +540,13 @@ class OutgoingVideoCallActivity : BaseActivity<ActivityOutgoingVideoCallBinding>
         }
 
         val intentFilterBackground = IntentFilter("app_background_action")
-        registerReceiver(backgroundReceiver, intentFilterBackground, RECEIVER_EXPORTED)
+        registerReceiver(backgroundReceiver, intentFilterBackground, RECEIVER_NOT_EXPORTED)
 
         //callEndBroadcast = CallEndBroadcast(this)
 
         val intentFilter = IntentFilter()
         intentFilter.addAction("callEnd")
-        registerReceiver(callEndReceiver, intentFilter, RECEIVER_EXPORTED)
+        registerReceiver(callEndReceiver, intentFilter, RECEIVER_NOT_EXPORTED)
 
         agoraToken = intent?.getStringExtra(AGORA_TOKEN).toString()
         callerName = intent?.getStringExtra(CALL_USER_NAME).toString()
@@ -1067,7 +1067,6 @@ class OutgoingVideoCallActivity : BaseActivity<ActivityOutgoingVideoCallBinding>
                 return
             }
             mRtcEngine?.startPreview()
-            Log.i(TAG, "joinCall outgoing: $agoraToken")
             Log.i(TAG, "joinCall: $channelName")
             val result = mRtcEngine?.joinChannel(agoraToken, channelName, Preferences.getCustomModelPreference<LoginResponse>(this@OutgoingVideoCallActivity, LOGIN_DATA)?.payload?.userId?.toInt() ?: 0, options)
             Log.d(TAG, "joinChannel Result: $result")

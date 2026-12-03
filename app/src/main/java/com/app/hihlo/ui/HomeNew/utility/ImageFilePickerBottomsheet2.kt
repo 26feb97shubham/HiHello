@@ -61,7 +61,7 @@ class ImageFilePickerBottomsheet2 : BottomSheetDialogFragment() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == AppCompatActivity.RESULT_OK) {
-            val resultUri = UCrop.getOutput(result.data!!)
+            val resultUri = result.data?.let { UCrop.getOutput(it) }
             if (resultUri != null) {
                 val extras = result.data?.extras
                 val width = extras?.getInt(UCrop.EXTRA_OUTPUT_IMAGE_WIDTH, -1) ?: -1

@@ -36,6 +36,7 @@ class EditProfileViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     citiesListLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -70,6 +71,7 @@ class EditProfileViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     editProfileLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -91,6 +93,7 @@ class EditProfileViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     genderListLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -135,6 +138,7 @@ class EditProfileViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     interestListLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }

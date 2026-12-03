@@ -111,7 +111,7 @@ class OpenAdFragment : Fragment() {
                 }
             }
         }
-        seekBarHandler?.post(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.post(it) }
     }
 
     private fun setObserver() {
@@ -139,11 +139,18 @@ class OpenAdFragment : Fragment() {
         }
     }
 
+    override fun onDestroyView() {
+        // Stop the 16 ms seek-bar updates before the views go away (they ran until onDestroy).
+        isSeekBarRunning = false
+        seekBarRunnable?.let { seekBarHandler?.removeCallbacks(it) }
+        super.onDestroyView()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         // Clean up handler to prevent memory leaks
         isSeekBarRunning = false
-        seekBarHandler?.removeCallbacks(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.removeCallbacks(it) }
         seekBarHandler = null
         seekBarRunnable = null
     }

@@ -33,6 +33,7 @@ class FollowersViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     followersLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -62,6 +63,7 @@ class FollowersViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     followingListLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -91,6 +93,7 @@ class FollowersViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     followUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -118,6 +121,7 @@ class FollowersViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     unfollowUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

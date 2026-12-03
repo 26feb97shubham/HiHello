@@ -26,9 +26,10 @@ class OnClearFromRecentService: Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val type = intent!!.getStringExtra("from")
+        // The system can restart a service with a null Intent (HH-030).
+        val type = intent?.getStringExtra("from")
         val notificationBuilder: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setContentTitle(intent.getStringExtra("name"))
+            .setContentTitle(intent?.getStringExtra("name"))
             .setContentText(type)
             .setSmallIcon(R.drawable.app_logo)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

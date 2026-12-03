@@ -361,15 +361,19 @@ class PostsAdapter(
 
     fun releaseSharedPlayer() {
         val owner = FeedPlayer.owner
-        if (owner != null && owner === currentViewHolder) {
-            // Detach only this Home row. The player pool/cache is application-owned
-            // and may already have been handed to Reels or Stories.
+        if (owner != null && (owner === currentViewHolder || owner.ownerAdapter === this)) {
+            // Detach only this adapter's row. The player pool/cache is application-owned
+            // and may already have been handed to Reels or Stories. Checking the owning
+            // adapter (not only currentViewHolder) makes sure the static FeedPlayer.owner never
+            // keeps a detached ViewHolder, and with it this adapter and its Fragment (HH-021).
             owner.detachPlayer(false)
         }
     }
 
     inner class PostViewHolder(private val binding: AdapterNewUserPostBinding) :
         RecyclerView.ViewHolder(binding.root) {
+        /** The adapter that created this holder; used to clear FeedPlayer.owner on detach (HH-021). */
+        internal val ownerAdapter: PostsAdapter get() = this@PostsAdapter
 
         private var shownMuteIcon: Boolean? = null
 

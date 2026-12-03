@@ -107,9 +107,7 @@ object ChatUtils {
     }
     fun getUidLoggedIn(): String {
         val auth = FirebaseAuth.getInstance()
-        if (auth.currentUser != null) {
-            userid = auth.currentUser!!.uid
-        }
+        auth.currentUser?.let { userid = it.uid }
         return userid
     }
     fun convertToTime(dateTimeString: String, oldFormat: String, newFormat: String): String {

@@ -61,6 +61,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     checkChatHistoryLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -89,6 +90,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     readMessagesLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -117,6 +119,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getCoinDetailsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -145,6 +148,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     chatCoinDeductLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -174,6 +178,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getSendGiftLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -203,6 +208,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     blockUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -231,6 +237,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     unblockUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -262,6 +269,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     saveRecentChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -288,6 +296,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     generateAgoraTokenLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -317,6 +326,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     predefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -522,11 +532,14 @@ class ChatViewModel : ViewModel() {
                 val messagesList = snapshot?.documents?.mapNotNull { document ->
                     document.toObject(Messages::class.java)?.apply {
                         date = ChatUtils.getDay(time ?: "", "yyyy-MM-dd HH:mm:ss")
-//                        if (sender != userId && statusSent != MessageStatus.SEEN.name) {
-                            changeSentStatus(this, friendId, userId)
-//                        }
                     }
                 } ?: emptyList()
+                // Mark only messages received from the friend, once each. Previously every
+                // message (including the user's own) was rewritten on every snapshot (HH-010).
+                messagesToMarkSeen(messagesList, userId, markedSeenIds).forEach { message ->
+                    message.messageId?.let { markedSeenIds.add(it) }
+                    changeSentStatus(message, friendId, userId)
+                }
                 _messagesFlow.value = messagesList
             }
     }
@@ -535,21 +548,20 @@ class ChatViewModel : ViewModel() {
     fun stopMessagesListener() {
         messagesListener?.remove()
         messagesListener = null
+        markedSeenIds.clear()
     }
 
+    /** Message ids already marked SEEN during this chat session. */
+    private val markedSeenIds = mutableSetOf<String>()
+
     private fun changeSentStatus(message: Messages?, friendId: String, userId: String) {
-        val hashMap = hashMapOf<String, Any>(
-            "sender" to message?.sender.toString(),
-            "receiver" to message?.receiver.toString(),
-            "message" to message?.message.toString(),
-            "time" to message?.time.toString(),
-            "statusSent" to MessageStatus.SEEN.name,
-        )
+        val messageId = message?.messageId?.takeIf { it.isNotEmpty() } ?: return
+        // Only the status changes; the other fields are left as the sender wrote them (HH-010).
         firestore.collection("Messages")
             .document(friendId+"_"+userId)
             .collection("chats")
-            .document(message?.messageId.toString())
-            .update(hashMap).addOnCompleteListener {
+            .document(messageId)
+            .update("statusSent", MessageStatus.SEEN.name).addOnCompleteListener {
                 if (it.isSuccessful) {
 //                    Log.i("TAG", "getMessages: " + "Updated success")
                 } else {
@@ -671,6 +683,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     handleMessageRequestLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -709,6 +722,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     predefinedChatOfUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -739,6 +753,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deletePredefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -768,6 +783,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     addPredefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -797,6 +813,7 @@ class ChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     editPredefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -807,4 +824,20 @@ class ChatViewModel : ViewModel() {
         }
     }
 
+}
+
+/**
+ * Messages the current user has received and not yet marked as SEEN in this session.
+ * Pure function so the rule can be unit-tested (HH-010).
+ */
+internal fun messagesToMarkSeen(
+    messages: List<Messages>,
+    currentUserId: String,
+    alreadyMarked: Set<String>
+): List<Messages> = messages.filter { message ->
+    val id = message.messageId
+    message.sender != currentUserId &&
+        message.statusSent != MessageStatus.SEEN.name &&
+        !id.isNullOrEmpty() &&
+        id !in alreadyMarked
 }

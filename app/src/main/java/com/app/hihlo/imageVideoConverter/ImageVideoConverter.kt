@@ -2306,7 +2306,7 @@ class ImageVideoConverter : AppCompatActivity() {
 
         val hasTextOrStickers = overlayContainer.childCount > 0
         val hasFilter = filterOverlay.colorFilter != null
-        val hasCustomMusic = customMusicLocalFile != null
+        val customMusic = customMusicLocalFile
         val isTrimmed = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < originalVideoDurationMs && (originalVideoDurationMs - trimEndMs) > 1000L)
         // If the user zoomed/panned the video, skip the clean path so the scale transform is baked in
         // Also force recording path when video is not natively portrait (minVideoScale > 1f),
@@ -2315,11 +2315,17 @@ class ImageVideoConverter : AppCompatActivity() {
 
         // Clean video upload (no overlays, filters, or zoom)
         if (!hasTextOrStickers && !hasFilter && !hasVideoZoom) {
-            val sourceFile = if (originalVideoUri?.scheme == "file" || originalVideoUri?.path?.startsWith("/") == true) {
-                val f = File(originalVideoUri?.path ?: "")
-                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(originalVideoUri!!, this)
+            val sourceUri = originalVideoUri ?: run {
+                // The picked video is gone (for example after the process was killed).
+                recordingTriggered = false
+                Toast.makeText(this, "Video not found. Please select it again.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val sourceFile = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
+                val f = File(sourceUri.path ?: "")
+                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(sourceUri, this)
             } else {
-                MediaUtils.uriToFile(originalVideoUri!!, this)
+                MediaUtils.uriToFile(sourceUri, this)
             }
 
             if (isTrimmed) {
@@ -2328,17 +2334,17 @@ class ImageVideoConverter : AppCompatActivity() {
                 val success = trimVideoDirectly(sourceFile, trimmedFile, trimStartMs, trimEndMs)
                 val finalFile = if (success && trimmedFile.exists() && trimmedFile.length() > 0) trimmedFile else sourceFile
 
-                if (hasCustomMusic) {
-                    muxVideoWithCustomAudio(finalFile, customMusicLocalFile!!)
+                if (customMusic != null) {
+                    muxVideoWithCustomAudio(finalFile, customMusic)
                 } else {
                     showVideoConvertingPercentage(false)
                     useFinalFile(finalFile)
                 }
                 return
             } else {
-                if (hasCustomMusic) {
+                if (customMusic != null) {
                     showVideoConvertingPercentage(true)
-                    muxVideoWithCustomAudio(sourceFile, customMusicLocalFile!!)
+                    muxVideoWithCustomAudio(sourceFile, customMusic)
                 } else {
                     useFinalFile(sourceFile)
                 }
@@ -2442,10 +2448,15 @@ class ImageVideoConverter : AppCompatActivity() {
         conversionProgressRunnable = progressRunnable
         progressHandler.post(progressRunnable)
 
-        val recordingSurface = mediaRecorder!!.surface
-        renderThread = HandlerThread("VideoRenderThread")
-        renderThread?.start()
-        val renderHandler = Handler(renderThread!!.looper)
+        val recorder = mediaRecorder ?: run {
+            showVideoConvertingPercentage(false)
+            recordingTriggered = false
+            return
+        }
+        val recordingSurface = recorder.surface
+        val thread = HandlerThread("VideoRenderThread").also { it.start() }
+        renderThread = thread
+        val renderHandler = Handler(thread.looper)
         val frameInterval = 1000L / 30L // 30 FPS
 
         val textureView = playerView.videoSurfaceView as? TextureView
@@ -2561,8 +2572,9 @@ class ImageVideoConverter : AppCompatActivity() {
         cleanupRecorder()
         player?.playWhenReady = false
         Handler(Looper.getMainLooper()).postDelayed({
-            if (customMusicLocalFile != null) {
-                muxVideoWithCustomAudio(videoFile, customMusicLocalFile!!)
+            val customMusic = customMusicLocalFile
+            if (customMusic != null) {
+                muxVideoWithCustomAudio(videoFile, customMusic)
             } else {
                 muxVideoWithOriginalAudio(videoFile, originalDurationMs)
             }
@@ -2583,7 +2595,7 @@ class ImageVideoConverter : AppCompatActivity() {
         var videoExtractor: MediaExtractor? = null
         var audioExtractor: MediaExtractor? = null
         try {
-            if (originalVideoUri == null) throw Exception("Original video URI is null")
+            val sourceUri = originalVideoUri ?: throw Exception("Original video URI is null")
             videoExtractor = MediaExtractor()
             videoExtractor.setDataSource(silentVideoFile.absolutePath)
             val videoTrackIndex = (0 until videoExtractor.trackCount).firstOrNull { index ->
@@ -2592,14 +2604,14 @@ class ImageVideoConverter : AppCompatActivity() {
             } ?: throw Exception("No video track found in recorded file")
             audioExtractor = MediaExtractor()
             try {
-                val fd = contentResolver.openFileDescriptor(originalVideoUri!!, "r")
+                val fd = contentResolver.openFileDescriptor(sourceUri, "r")
                 if (fd != null) {
                     audioExtractor.setDataSource(fd.fileDescriptor)
                 } else {
-                    audioExtractor.setDataSource(this@ImageVideoConverter, originalVideoUri!!, null)
+                    audioExtractor.setDataSource(this@ImageVideoConverter, sourceUri, null)
                 }
             } catch (e: Exception) {
-                audioExtractor.setDataSource(this@ImageVideoConverter, originalVideoUri!!, null)
+                audioExtractor.setDataSource(this@ImageVideoConverter, sourceUri, null)
             }
             val audioTrackIndex = (0 until audioExtractor.trackCount).firstOrNull { index ->
                 val format = audioExtractor.getTrackFormat(index)
@@ -3385,7 +3397,13 @@ class ImageVideoConverter : AppCompatActivity() {
         showVideoConvertingPercentage(true)
         tvShare.text = "Downloading audio..."
         tvShare.isEnabled = false
-        val request = Request.Builder().url(customMusicUrl!!).build()
+        val musicUrl = customMusicUrl ?: run {
+            showVideoConvertingPercentage(false)
+            tvShare.text = "Share"
+            tvShare.isEnabled = true
+            return
+        }
+        val request = Request.Builder().url(musicUrl).build()
         val client = OkHttpClient()
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {

@@ -30,6 +30,7 @@ class StoryViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     seenStoryLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -57,6 +58,7 @@ class StoryViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     storyDeleteLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

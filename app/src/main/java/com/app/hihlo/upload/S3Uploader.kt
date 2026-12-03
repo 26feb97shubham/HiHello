@@ -68,6 +68,9 @@ class S3Uploader(
                         onSuccess(url)
                     }
                     TransferState.FAILED -> onError(Exception("S3 upload failed"))
+                    // A cancelled transfer used to fall through, leaving the caller waiting
+                    // forever with no callback (HH-042).
+                    TransferState.CANCELED -> onError(Exception("S3 upload was cancelled"))
                     else -> Unit
                 }
             }

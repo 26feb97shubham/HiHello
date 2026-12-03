@@ -13,13 +13,18 @@ import com.app.hihlo.connection.ApiServices
 
 open class BaseViewModel : ViewModel() {
 
-    val apiService by lazy {
-        ApiServices.create(BuildConfig.BASE_URL_API)
+    // One shared Retrofit instance for every BaseViewModel instead of a new client per ViewModel (HH-017).
+    val apiService: ApiServices get() = sharedApiService
+
+    companion object {
+        private val sharedApiService: ApiServices by lazy {
+            ApiServices.create(BuildConfig.BASE_URL_API)
+        }
     }
 
     fun onError(throwable: Throwable) {
         showLoading(false)
-        ErrorUtil.handlerGeneralError(Global.baseActivity, throwable)
+        ErrorUtil.handlerGeneralError(Global.currentActivity ?: com.app.hihlo.HiHloApplication.appContext, throwable)
     }
 
     fun showLoading(visible: Boolean) {
@@ -27,14 +32,21 @@ open class BaseViewModel : ViewModel() {
     }
 
     fun showToast(message: String) {
-        val parent = Global.baseActivity.findViewById<ViewGroup>(android.R.id.content)
+        val activity = Global.currentActivity
+        if (activity == null) {
+            com.app.hihlo.HiHloApplication.appContext?.let {
+                Toast.makeText(it, message, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val parent = activity.findViewById<ViewGroup>(android.R.id.content)
         val layout: View =
-            Global.baseActivity.layoutInflater.inflate(R.layout.long_toast, parent, false)
+            activity.layoutInflater.inflate(R.layout.long_toast, parent, false)
 
         val text = layout.findViewById<TextView>(R.id.tv_toast)
         text.text = message
 
-        Toast(Global.baseActivity).apply {
+        Toast(activity).apply {
             duration = Toast.LENGTH_SHORT
             view = layout
             show()

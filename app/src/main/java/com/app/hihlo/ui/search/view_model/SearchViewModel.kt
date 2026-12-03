@@ -32,6 +32,7 @@ class SearchViewModel : ViewModel() {
                     )
 
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     searchUsersListLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

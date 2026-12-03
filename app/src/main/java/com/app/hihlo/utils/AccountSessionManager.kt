@@ -34,7 +34,7 @@ object AccountSessionManager {
         }
 
         saveSessionList(context, currentList)
-        Log.d(TAG, "Saved session for user: ${response.payload?.username ?: response.payload?.fullName}, total: ${currentList.size}")
+        if (com.app.hihlo.BuildConfig.DEBUG) Log.d(TAG, "Saved session, total: ${currentList.size}")
     }
 
     /**
@@ -79,6 +79,11 @@ object AccountSessionManager {
      * Activates a saved session: writes to LOGIN_DATA and sets IS_LOGIN = "2".
      */
     fun activateSession(context: Context, response: LoginResponse) {
+        val previousUserId = getActiveSession(context)?.payload?.userId
+        if (previousUserId != null && previousUserId != response.payload?.userId) {
+            // Queued uploads belong to the account that created them (HH-008).
+            com.app.hihlo.upload.PersistentMediaUploadManager.cancelAll(context)
+        }
         Preferences.setStringPreference(context, IS_LOGIN, "2")
         Preferences.setCustomModelPreference(context, LOGIN_DATA, response)
         // Move this session to the top of the saved accounts list
@@ -90,6 +95,22 @@ object AccountSessionManager {
      */
     fun getActiveSession(context: Context): LoginResponse? {
         return Preferences.getCustomModelPreference(context, LOGIN_DATA)
+    }
+
+    /**
+     * Re-saves stored sessions so fields now marked @Transient (server-only secrets such as the
+     * Razorpay secret and Agora certificate) are dropped from SharedPreferences (HH-002).
+     */
+    fun scrubStoredSecrets(context: Context) {
+        val active = Preferences.getCustomModelPreference<LoginResponse>(context, LOGIN_DATA)
+        if (active != null) {
+            Preferences.setCustomModelPreference(context, LOGIN_DATA, active)
+        }
+        val json = Preferences.getStringPreference(context, SAVED_ACCOUNTS_LIST)
+        if (!json.isNullOrEmpty()) {
+            val saved = runCatching { Gson().fromJson(json, Array<LoginResponse>::class.java) }.getOrNull()
+            if (saved != null) saveSessionList(context, saved.toList())
+        }
     }
 
     private fun saveSessionList(context: Context, list: List<LoginResponse>) {

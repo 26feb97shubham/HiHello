@@ -42,7 +42,7 @@ class AddDetailsFragment :
     }
 
     private fun observer(viewBinding: FragmentAddDetailsBinding) {
-        mViewModel.genderListResponse.observe(this) {
+        mViewModel.genderListResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 it.peekContent().payload.genderList.let { list ->
                     setUpGenderSpinner(list, viewBinding)

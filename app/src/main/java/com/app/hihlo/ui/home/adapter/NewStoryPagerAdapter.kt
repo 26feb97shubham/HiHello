@@ -332,7 +332,7 @@ class NewStoryPagerAdapter(
                 }
             }
         }
-        seekBarHandler?.post(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.post(it) }
     }
     fun pauseSeekBar() {
         isSeekBarRunning = false
@@ -344,7 +344,7 @@ class NewStoryPagerAdapter(
         if (!isSeekBarRunning && seekBarElapsedTime < seekBarDuration) {
             seekBarStartTime = System.currentTimeMillis() - seekBarElapsedTime // ✅ Resume from pause point
             isSeekBarRunning = true
-            seekBarHandler?.post(seekBarRunnable!!)
+            seekBarRunnable?.let { seekBarHandler?.post(it) }
         }
     }
 

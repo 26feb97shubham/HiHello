@@ -349,7 +349,7 @@ class EditProfileNewFragment : Fragment() {
         if (resultCode == RESULT_OK) {
             when (requestCode) {
                 UCrop.REQUEST_CROP -> {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     Log.i("TAG", "onActivityResult: " + resultUri)
 //                    binding.ivUserImage.setImageURI(resultUri)
                     Glide.with(requireContext())
@@ -623,6 +623,14 @@ class EditProfileNewFragment : Fragment() {
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 val safeContext = context ?: return
                 if (state == TransferState.COMPLETED) {
                     // Upload completed successfully
@@ -662,6 +670,10 @@ class EditProfileNewFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 isProfileImageUploading = false
                 // Handle error
                 ex.printStackTrace()
@@ -771,6 +783,10 @@ class EditProfileNewFragment : Fragment() {
             Toast.makeText(requireActivity(), "Please select city", Toast.LENGTH_SHORT).show()
         } else if (aboutMe.isEmpty()) {
             Toast.makeText(requireActivity(), "Please enter your Bio.", Toast.LENGTH_SHORT).show()
+        } else if (selectedGenderId_ == null) {
+            // The gender list has not loaded (or nothing was picked); sending "null" saved a
+            // broken gender on the server (HH-031).
+            Toast.makeText(requireActivity(), "Please select gender", Toast.LENGTH_SHORT).show()
         } else {
             var imageUrlToSend = ""
             if (newImageUrl.isEmpty()) {
@@ -778,7 +794,6 @@ class EditProfileNewFragment : Fragment() {
             } else {
                 imageUrlToSend = newImageUrl
             }
-            val gender = binding.spinGender.selectedItemId.toInt() + 1
             val model = EditProfileRequest(
                 name = etName.toString(),
                 username = etUserName.toString(),

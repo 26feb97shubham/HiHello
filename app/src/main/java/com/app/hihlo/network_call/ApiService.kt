@@ -204,6 +204,7 @@ interface ApiService {
         @Part("assetType") assetType: RequestBody,
         @Part("caption") caption: RequestBody,
         @Part media: List<MultipartBody.Part>,
+        @Header("Idempotency-Key") idempotencyKey: String?,
     ): AddStoryResponse
 
     @POST("add-story")
@@ -286,6 +287,8 @@ interface ApiService {
         @Part("postHeightSize") postHeightSize: RequestBody,
         @Part thumbnail: MultipartBody.Part,
         @Part media: List<MultipartBody.Part>,
+        // Optional; Retrofit omits null headers. Lets the backend de-duplicate retried publishes (HH-007).
+        @Header("Idempotency-Key") idempotencyKey: String?,
     ): CommonResponse
 
     @POST("add-post")
@@ -302,6 +305,7 @@ interface ApiService {
         @Part("caption") caption: RequestBody,
         @Part thumbnail: MultipartBody.Part,
         @Part media: List<MultipartBody.Part>,
+        @Header("Idempotency-Key") idempotencyKey: String?,
     ): CommonResponse
 
     @POST("post-reels")

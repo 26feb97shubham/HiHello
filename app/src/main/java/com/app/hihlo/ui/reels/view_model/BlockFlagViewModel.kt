@@ -32,6 +32,7 @@ class BlockFlagViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getBlockReasonsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -61,6 +62,7 @@ class BlockFlagViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getFlagReasonsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -88,6 +90,7 @@ class BlockFlagViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     blockUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -116,6 +119,7 @@ class BlockFlagViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     flagUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -144,6 +148,7 @@ class BlockFlagViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deleteReasonsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -172,6 +177,7 @@ class BlockFlagViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deleteAccountLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

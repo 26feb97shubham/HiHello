@@ -37,6 +37,7 @@ class SettingViewModel : BaseViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     logoutUserLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -91,7 +92,7 @@ class SettingViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidPassword(mNewPasswordLiveData.value!!)) {
+        if (!AppValidator.isValidPassword(mNewPasswordLiveData.value.orEmpty())) {
             showToast("Please enter valid new password")
             return false
         }

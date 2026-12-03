@@ -212,7 +212,7 @@ class ContactUsFragment : Fragment() {
         if (resultCode==RESULT_OK){
             when(requestCode){
                 UCrop.REQUEST_CROP -> {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     Log.i("TAG", "onActivityResult: "+resultUri)
                     Glide.with(requireContext()).load(resultUri).into(binding.selectedImage)
                     val file = MediaUtils.uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
@@ -244,6 +244,14 @@ class ContactUsFragment : Fragment() {
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     // Upload completed successfully
@@ -267,6 +275,10 @@ class ContactUsFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 // Handle error
                 ex.printStackTrace()

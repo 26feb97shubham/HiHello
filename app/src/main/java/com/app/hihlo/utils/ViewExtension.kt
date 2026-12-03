@@ -35,14 +35,21 @@ fun AppCompatEditText.getLength(): Int {
 }
 
 fun showToast(message: String?) {
-    val parent = Global.baseActivity.findViewById<ViewGroup>(android.R.id.content)
+    val activity = Global.currentActivity
+    if (activity == null) {
+        com.app.hihlo.HiHloApplication.appContext?.let {
+            Toast.makeText(it, message.orEmpty(), Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    val parent = activity.findViewById<ViewGroup>(android.R.id.content)
     val layout: View =
-        Global.baseActivity.layoutInflater.inflate(R.layout.long_toast, parent, false)
+        activity.layoutInflater.inflate(R.layout.long_toast, parent, false)
 
     val text = layout.findViewById<TextView>(R.id.tv_toast)
     text.text = message
 
-    Toast(Global.baseActivity).apply {
+    Toast(activity).apply {
         duration = Toast.LENGTH_SHORT
         view = layout
         show()
@@ -50,14 +57,21 @@ fun showToast(message: String?) {
 }
 
 fun showLongToast(message: String) {
-    val parent = Global.baseActivity.findViewById<ViewGroup>(android.R.id.content)
+    val activity = Global.currentActivity
+    if (activity == null) {
+        com.app.hihlo.HiHloApplication.appContext?.let {
+            Toast.makeText(it, message.orEmpty(), Toast.LENGTH_LONG).show()
+        }
+        return
+    }
+    val parent = activity.findViewById<ViewGroup>(android.R.id.content)
     val layout: View =
-        Global.baseActivity.layoutInflater.inflate(R.layout.long_toast, parent, false)
+        activity.layoutInflater.inflate(R.layout.long_toast, parent, false)
 
     val text = layout.findViewById<TextView>(R.id.tv_toast)
     text.text = message
 
-    Toast(Global.baseActivity).apply {
+    Toast(activity).apply {
         duration = Toast.LENGTH_LONG
         view = layout
         show()
@@ -65,7 +79,7 @@ fun showLongToast(message: String) {
 }
 
 fun showShortToast(message: String, context: Context) {
-    val inflater = Global.baseActivity.layoutInflater
+    val inflater = android.view.LayoutInflater.from(context)
     val layout: View = inflater.inflate(R.layout.long_toast, null)
     val text = layout.findViewById<TextView>(R.id.tv_toast)
     text.text = message

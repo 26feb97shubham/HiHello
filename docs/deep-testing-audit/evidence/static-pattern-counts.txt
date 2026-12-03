@@ -1,0 +1,51 @@
+!! (non-null assert)                          138
+GlobalScope                                   0
+runBlocking                                   0
+Thread(                                       39
+Executors.                                    1
+Handler(                                      86
+postDelayed                                   82
+requireContext()                              1248
+requireActivity()                             263
+lateinit var                                  172
+companion object                              56
+.toInt()                                      423
+Log.                                          1009
+println                                       17
+printStackTrace                               178
+catch (e: Exception)                          490
+enqueue(                                      4
+observe(                                      189
+observeForever                                0
+viewLifecycleOwner                            234
+lifecycleScope                                99
+viewModelScope                                169
+CoroutineScope(                               12
+Dispatchers.Main                              27
+Dispatchers.IO                                40
+BitmapFactory.decode                          6
+readBytes                                     0
+ExoPlayer.Builder                             10
+.release()                                    64
+MediaPlayer                                   4
+registerReceiver                              33
+unregisterReceiver                            17
+addValueEventListener                         8
+removeEventListener                           2
+Retrofit.Builder                              6
+OkHttpClient.Builder                          5
+Rx subscribe(                                 0
+CompositeDisposable                           0
+WebView                                       9
+commit()                                      7
+apply()                                       48
+static/object singletons                      43
+TODO                                          2
+cacheDir/filesDir                             46
+createTempFile                                1
+.delete()                                     28
+ProgressDialog/Dialog(                        512
+binding = null                                23
+as Activity/casts                             23
+get(0)/[0]                                    83
+first()                                       24

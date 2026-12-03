@@ -32,6 +32,7 @@ class WalletHistoryViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     walletHistoryLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -62,6 +63,7 @@ class WalletHistoryViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     withdrawCoinsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

@@ -29,6 +29,7 @@ class PredefinedChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     predefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -60,6 +61,7 @@ class PredefinedChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     addPredefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -90,6 +92,7 @@ class PredefinedChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deletePredefinedChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -120,6 +123,7 @@ class PredefinedChatViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     predefinedChatOfUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

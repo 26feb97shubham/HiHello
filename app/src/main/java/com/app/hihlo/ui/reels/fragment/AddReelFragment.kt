@@ -1,5 +1,6 @@
 package com.app.hihlo.ui.reels.fragment
 
+import com.app.hihlo.utils.network_utils.ProcessDialog
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.res.Resources
@@ -726,6 +727,58 @@ class AddReelFragment : Fragment() {
 
             btnNext.setOnClickListener {
 
+                // Next -> Caption step. Shared by the single/multi photo and video paths.
+                fun continueToCaptionStep() {
+                    // ------------------------------------------------------------
+                    // Existing Next -> Caption screen logic
+                    // ------------------------------------------------------------
+
+                    // Hide ratio bar, angle indicator, creative toolbar, and thumbnail strip
+                    ratioScrollView.visibility = View.GONE
+                    angleIndicatorRow.visibility = View.GONE
+                    belowPhotoToolsRow.visibility = View.GONE
+                    llTopTools.visibility = View.GONE
+                    rvFilters.visibility = View.GONE
+                    rvThumbnailStrip.visibility = View.GONE
+                    dotIndicator.visibility = View.GONE
+                    tvImageCounter.visibility = View.GONE
+
+                    // Disable rotation when moving to caption step
+                    isRotationModeOn = false
+                    selectedImageView.isRotationEnabled = false
+                    videoPlayerView.isRotationEnabled = false
+
+                    // Show caption / upload section (step 2)
+                    view.visibility = View.VISIBLE
+                    tvCaption.visibility = View.VISIBLE
+                    clCaptain.visibility = View.VISIBLE
+                    uploadButton.visibility = View.VISIBLE
+
+                    // Replace "Next" with "Upload"
+                    btnNext.visibility = View.GONE
+
+                    // Ensure scroll position remains at top on landing
+                    scrollContent.post {
+                        if (isAdded) {
+                            scrollContent.scrollTo(0, 0)
+                        }
+                    }
+
+                    // Lock zoom/pan/rotate and text movement
+                    isEditingEnabled = false
+                    selectedImageView.isEditingEnabled = false
+                    videoPlayerView.isEditingEnabled = false
+
+    //            // But keep image/video editing disabled
+    //                selectedImageView.isEditingEnabled = false
+    //                videoPlayerView.isEditingEnabled = false
+
+                    val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+                    pagerAdapter?.viewMap?.values?.forEach {
+                        it.isEditingEnabled = false
+                    }
+                }
+
                 // ============================================================
                 // NEW MULTI-PHOTO POST CROP CODE
                 // Do NOT affect single image or video/reel
@@ -736,42 +789,51 @@ class AddReelFragment : Fragment() {
 
                     multiPhotoCropRects[currentPosition] = binding.cropOverlayView.getCropRect()
 
-                    // Prepare REAL cropped files for all photos
+                    // Prepare REAL cropped files for all photos.
+                    // Decoding and compressing up to 10 photos takes seconds, so it runs off the
+                    // main thread; Next is disabled meanwhile to block double taps (HH-009).
                     val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
+                    val appContext = requireContext().applicationContext
+                    val cropRects = HashMap(multiPhotoCropRects)
+                    val overlayWidth = binding.cropOverlayView.width.toFloat()
+                    val overlayHeight = binding.cropOverlayView.height.toFloat()
+                    btnNext.isEnabled = false
 
-                    preparedMultiPhotoFiles = pagerAdapter?.getCroppedFiles(
-                        context = requireContext(),
-                        cropRects = multiPhotoCropRects,
-                        overlayWidth = binding.cropOverlayView.width.toFloat(),
-                        overlayHeight = binding.cropOverlayView.height.toFloat()
-                    ) ?: emptyList()
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val files = withContext(Dispatchers.Default) {
+                            pagerAdapter?.getCroppedFiles(
+                                context = appContext,
+                                cropRects = cropRects,
+                                overlayWidth = overlayWidth,
+                                overlayHeight = overlayHeight
+                            ) ?: emptyList()
+                        }
+                        btnNext.isEnabled = true
+                        preparedMultiPhotoFiles = files
 
-                    preparedMultiPhotoFiles.forEachIndexed { index, file ->
-                        Log.d(
-                            "MULTI_CROP",
-                            "Photo $index cropped file = ${file.absolutePath}, size=${file.length()}"
-                        )
+                        if (preparedMultiPhotoFiles.size != UserPreference.selectedMediaList.size) {
+                            Toast.makeText(
+                                requireContext(),
+                                "Error preparing images",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@launch
+                        }
+
+                        // ============================================================
+                        // SHOW CROPPED FILES IN VIEWPAGER
+                        // ============================================================
+                        val croppedUris = preparedMultiPhotoFiles.map {
+                            Uri.fromFile(it)
+                        }
+                        imageViewPager.adapter = PostImagePagerAdapter(croppedUris)
+
+                        // White crop box is no longer needed
+                        cropOverlayView.visibility = View.GONE
+
+                        continueToCaptionStep()
                     }
-
-                    if (preparedMultiPhotoFiles.size != UserPreference.selectedMediaList.size) {
-                        Toast.makeText(
-                            requireContext(),
-                            "Error preparing images",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        return@setOnClickListener
-                    }
-
-                    // ============================================================
-                    // SHOW CROPPED FILES IN VIEWPAGER
-                    // ============================================================
-                    val croppedUris = preparedMultiPhotoFiles.map {
-                        Uri.fromFile(it)
-                    }
-                    imageViewPager.adapter = PostImagePagerAdapter(croppedUris)
-
-                    // White crop box is no longer needed
-                    cropOverlayView.visibility = View.GONE
+                    return@setOnClickListener
                 }
 
                 // ------------------------------------------------------------
@@ -813,54 +875,7 @@ class AddReelFragment : Fragment() {
                 }
 
 
-                // ------------------------------------------------------------
-                // Existing Next -> Caption screen logic
-                // ------------------------------------------------------------
-
-                // Hide ratio bar, angle indicator, creative toolbar, and thumbnail strip
-                ratioScrollView.visibility = View.GONE
-                angleIndicatorRow.visibility = View.GONE
-                belowPhotoToolsRow.visibility = View.GONE
-                llTopTools.visibility = View.GONE
-                rvFilters.visibility = View.GONE
-                rvThumbnailStrip.visibility = View.GONE
-                dotIndicator.visibility = View.GONE
-                tvImageCounter.visibility = View.GONE
-
-                // Disable rotation when moving to caption step
-                isRotationModeOn = false
-                selectedImageView.isRotationEnabled = false
-                videoPlayerView.isRotationEnabled = false
-
-                // Show caption / upload section (step 2)
-                view.visibility = View.VISIBLE
-                tvCaption.visibility = View.VISIBLE
-                clCaptain.visibility = View.VISIBLE
-                uploadButton.visibility = View.VISIBLE
-
-                // Replace "Next" with "Upload"
-                btnNext.visibility = View.GONE
-
-                // Ensure scroll position remains at top on landing
-                scrollContent.post {
-                    if (isAdded) {
-                        scrollContent.scrollTo(0, 0)
-                    }
-                }
-
-                // Lock zoom/pan/rotate and text movement
-                isEditingEnabled = false
-                selectedImageView.isEditingEnabled = false
-                videoPlayerView.isEditingEnabled = false
-
-//            // But keep image/video editing disabled
-//                selectedImageView.isEditingEnabled = false
-//                videoPlayerView.isEditingEnabled = false
-
-                val pagerAdapter = imageViewPager.adapter as? PostImagePagerAdapter
-                pagerAdapter?.viewMap?.values?.forEach {
-                    it.isEditingEnabled = false
-                }
+                continueToCaptionStep()
             }
 
             uploadButton.setOnClickListener {
@@ -1339,273 +1354,6 @@ class AddReelFragment : Fragment() {
         // Caller returns Home after this process-scoped render job is queued.
     }
 
-    private fun renderVideoWithOverlaysAndUploadLegacy(sourceUri: Uri) {
-        isBackgroundPostVideoUpload = true
-//        val durationMs = getVideoDuration(sourceUri)
-//        showProgressPercentage(true)
-//        val width = (binding.pagerContainer.width / 2) * 2
-//        val height = (binding.pagerContainer.height / 2) * 2
-
-        val durationMs = getVideoDuration(sourceUri)
-
-        // Final uploaded video resolution.
-        // Keep a fixed width and calculate height from the selected ratio.
-        val width = 1080
-
-//        val ratio = when (selectedRatioIndex) {
-//            0 -> 1f        // 1:1
-//            1 -> 0.8f      // 4:5
-//            2 -> 0.75f     // 3:4
-//            3 -> 4f / 3f   // 4:3
-//            else -> 1f
-//        }
-
-        val ratio = when (selectedRatioIndex) {
-            1 -> 1f        // 1:1
-            2 -> 0.8f      // 4:5
-            3 -> 0.75f     // 3:4
-            4 -> 4f / 3f   // 4:3
-            else -> 1f
-        }
-
-        val height = (width / ratio).toInt()
-
-        // MediaRecorder requires even dimensions.
-        val finalWidth = if (width % 2 == 0) width else width - 1
-        val finalHeight = if (height % 2 == 0) height else height - 1
-
-        Log.d(
-            "VIDEO_CROP_DEBUG",
-            """
-    ==============================
-    VIDEO RENDER START
-    selectedRatioIndex = $selectedRatioIndex
-    ratio = $ratio
-    outputWidth = $finalWidth
-    outputHeight = $finalHeight
-    outputAspectRatio = ${finalWidth.toFloat() / finalHeight.toFloat()}
-    sourceUri = $sourceUri
-    ==============================
-    """.trimIndent()
-        )
-
-        if (finalWidth <= 0 || finalHeight <= 0) {
-            showProgressPercentage(false)
-            val file = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
-                val f = File(sourceUri.path ?: "")
-                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(
-                    sourceUri,
-                    requireActivity()
-                )
-            } else {
-                MediaUtils.uriToFile(sourceUri, requireActivity())
-            }
-            uploadImage(file, "V")
-            return
-        }
-
-        val videoFile =
-            File(requireContext().cacheDir, "HiHlo_post_${System.currentTimeMillis()}.mp4")
-        try {
-            mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(requireContext())
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            mediaRecorder?.apply {
-                setVideoSource(MediaRecorder.VideoSource.SURFACE)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-//                setVideoSize(width, height)
-                setVideoSize(finalWidth, finalHeight)
-                setVideoFrameRate(30)
-                setVideoEncodingBitRate(8000000)
-                setOutputFile(videoFile.absolutePath)
-                prepare()
-                start()
-            }
-        } catch (e: Exception) {
-            Log.e("AddReelFragment", "MediaRecorder start failed", e)
-            showProgressPercentage(false)
-            val file = if (sourceUri.scheme == "file" || sourceUri.path?.startsWith("/") == true) {
-                val f = File(sourceUri.path ?: "")
-                if (f.exists() && f.length() > 0) f else MediaUtils.uriToFile(
-                    sourceUri,
-                    requireActivity()
-                )
-            } else {
-                MediaUtils.uriToFile(sourceUri, requireActivity())
-            }
-            uploadImage(file, "V")
-            return
-        }
-
-        isRecording = true
-        val recordingSurface = mediaRecorder!!.surface
-        renderThread = HandlerThread("VideoRenderThread")
-        renderThread?.start()
-        val renderHandler = Handler(renderThread!!.looper)
-        val frameInterval = 1000L / 30L
-
-        // Seek video to 0 and play
-        videoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
-        videoPlayer?.volume = 0f
-        videoPlayer?.seekTo(0)
-        videoPlayer?.play()
-
-        val textureView = binding.videoPlayerView.videoSurfaceView as? TextureView
-        val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            if (activeColorFilter != null) {
-                colorFilter = activeColorFilter
-            }
-        }
-
-        var lastValidVideoBmp: Bitmap? = null
-
-        var debugFrameCount = 0
-
-        val renderRunnable = object : Runnable {
-            override fun run() {
-                if (!isRecording) return
-                try {
-                    val canvas = recordingSurface.lockHardwareCanvas()
-                    if (canvas != null) {
-                        canvas.drawColor(Color.BLACK)
-                        val currentBmp = textureView?.bitmap
-                        if (currentBmp != null) {
-                            lastValidVideoBmp?.recycle()
-                            lastValidVideoBmp = currentBmp
-                        }
-                        val drawBmp = currentBmp ?: lastValidVideoBmp
-                        if (drawBmp != null) {
-//                            val bmpW = drawBmp.width.toFloat()
-//                            val bmpH = drawBmp.height.toFloat()
-//                            val scale = Math.min(width.toFloat() / bmpW, height.toFloat() / bmpH)
-//                            val dstW = bmpW * scale
-//                            val dstH = bmpH * scale
-//                            val left = (width - dstW) / 2f
-//                            val top = (height - dstH) / 2f
-//                            val dstRect = RectF(left, top, left + dstW, top + dstH)
-
-                            val bmpW = drawBmp.width.toFloat()
-                            val bmpH = drawBmp.height.toFloat()
-
-                            Log.d(
-                                "VIDEO_CROP_DEBUG",
-                                "SOURCE FRAME: bmpW=$bmpW bmpH=$bmpH " +
-                                        "bmpAspect=${bmpW / bmpH}"
-                            )
-
-                            // Scale the video so the entire output area is covered.
-                            // This gives us CENTER_CROP behavior.
-                            val scale = Math.max(width.toFloat() / bmpW, height.toFloat() / bmpH)
-                            Log.d(
-                                "VIDEO_CROP_DEBUG",
-                                "CROP SCALE: " +
-                                        "scale=$scale " +
-                                        "output=${width}x${height}"
-                            )
-
-                            val dstW = bmpW * scale
-                            val dstH = bmpH * scale
-                            val left = (width - dstW) / 2f
-                            val top = (height - dstH) / 2f
-                            val dstRect = RectF(left, top, left + dstW, top + dstH)
-
-//                            Log.d(
-//                                "VIDEO_CROP_DEBUG",
-//                                """
-//                                DRAW RECT:
-//                                left=$left
-//                                top=$top
-//                                right=${left + dstW}
-//                                bottom=${top + dstH}
-//                                dstWidth=$dstW
-//                                dstHeight=$dstH
-//                                cropOverflowX=${dstW - width}
-//                                cropOverflowY=${dstH - height}
-//                                """.trimIndent()
-//                            )
-
-                            if (debugFrameCount < 3) {
-                                Log.d(
-                                    "VIDEO_CROP_DEBUG",
-                                    "SOURCE FRAME: bmpW=$bmpW bmpH=$bmpH " +
-                                            "bmpAspect=${bmpW / bmpH}"
-                                )
-
-                                Log.d(
-                                    "VIDEO_CROP_DEBUG",
-                                    "CROP SCALE: scale=$scale output=${width}x${height}"
-                                )
-
-                                Log.d(
-                                    "VIDEO_CROP_DEBUG",
-                                    """
-                                    DRAW RECT:
-                                    left=$left
-                                    top=$top
-                                    right=${left + dstW}
-                                    bottom=${top + dstH}
-                                    dstWidth=$dstW
-                                    dstHeight=$dstH
-                                    cropOverflowX=${dstW - width}
-                                    cropOverflowY=${dstH - height}
-                                    """.trimIndent()
-                                )
-
-                                debugFrameCount++
-                            }
-
-                            canvas.save()
-                            canvas.translate(
-                                binding.videoPlayerView.translationX,
-                                binding.videoPlayerView.translationY
-                            )
-                            canvas.scale(
-                                binding.videoPlayerView.scaleX,
-                                binding.videoPlayerView.scaleY,
-                                width / 2f,
-                                height / 2f
-                            )
-                            canvas.rotate(binding.videoPlayerView.rotation, width / 2f, height / 2f)
-                            canvas.drawBitmap(drawBmp, null, dstRect, filterPaint)
-                            canvas.restore()
-                        } else {
-                            canvas.save()
-                            canvas.translate(
-                                binding.videoPlayerView.translationX,
-                                binding.videoPlayerView.translationY
-                            )
-                            canvas.scale(
-                                binding.videoPlayerView.scaleX,
-                                binding.videoPlayerView.scaleY,
-                                width / 2f,
-                                height / 2f
-                            )
-                            canvas.rotate(binding.videoPlayerView.rotation, width / 2f, height / 2f)
-                            binding.videoPlayerView.draw(canvas)
-                            canvas.restore()
-                        }
-                        if (binding.overlayContainer.childCount > 0) {
-                            binding.overlayContainer.draw(canvas)
-                        }
-                        recordingSurface.unlockCanvasAndPost(canvas)
-                    }
-                } catch (e: Exception) {
-                    Log.e("AddReelFragment", "Frame drawing error", e)
-                }
-
-                renderHandler.postDelayed(this, frameInterval)
-            }
-        }
-        renderHandler.post(renderRunnable)
-
-        Handler(Looper.getMainLooper()).postDelayed({
-            stopVideoRecordingAndUpload(videoFile, sourceUri, durationMs)
-        }, durationMs.coerceAtLeast(1000L))
-    }
 
 
     private fun logVideoDimensions(file: File, label: String) {
@@ -1653,38 +1401,6 @@ class AddReelFragment : Fragment() {
                 e
             )
         }
-    }
-
-    private fun stopVideoRecordingAndUpload(
-        videoFile: File,
-        originalUri: Uri,
-        originalDurationMs: Long
-    ) {
-        if (!isRecording) return
-        isRecording = false
-        renderThread?.quitSafely()
-        renderThread = null
-
-        try {
-            mediaRecorder?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            mediaRecorder?.release()
-        } catch (_: Exception) {
-        }
-        mediaRecorder = null
-        videoPlayer?.pause()
-
-        try {
-            logVideoDimensions(videoFile, "RENDERED VIDEO")
-        } catch (e: Exception) {
-            Log.e("AddReelFragment", "Error stopping MediaRecorder", e)
-        }
-
-        Handler(Looper.getMainLooper()).postDelayed({
-            muxVideoWithOriginalAudio(videoFile, originalUri, originalDurationMs)
-        }, 100)
     }
 
     private fun muxVideoWithOriginalAudio(
@@ -1766,22 +1482,6 @@ class AddReelFragment : Fragment() {
             audioExtractor?.release()
             try {
                 muxer?.release()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun getVideoDuration(uri: Uri): Long {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(requireContext(), uri)
-            val time = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-            time?.toLong() ?: 5000L
-        } catch (e: Exception) {
-            5000L
-        } finally {
-            try {
-                retriever.release()
             } catch (_: Exception) {
             }
         }
@@ -2865,6 +2565,14 @@ class AddReelFragment : Fragment() {
         val uploadObserver = transferUtility.upload(bucketName, objectKey, file)
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     val cdnRaw = Preferences.getCustomModelPreference<LoginResponse>(context, LOGIN_DATA)?.payload?.AWS_CDN_URL?.trim()?.trimEnd('/')
                     val mediaUrl = if (!cdnRaw.isNullOrEmpty()) {
@@ -2913,6 +2621,10 @@ class AddReelFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 requireActivity().runOnUiThread { showProgressPercentage(false) }
                 logD("S3 Upload Error: ${ex.message}")
             }
@@ -2937,6 +2649,14 @@ class AddReelFragment : Fragment() {
         showProgressPercentage(true)
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     showProgressPercentage(false)
                     val cdnRaw = Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.AWS_CDN_URL?.trim()?.trimEnd('/')
@@ -2972,6 +2692,10 @@ class AddReelFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 showProgressPercentage(false)
                 logD("S3 Upload Error: ${ex.message}")
             }

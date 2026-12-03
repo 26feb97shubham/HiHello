@@ -180,12 +180,12 @@ class SignUpToHomeViewModel : BaseViewModel() {
 
     private fun isValidOtp(): Boolean {
         if (mEmailIdLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_email_id))
+            showToast(Global.string(R.string.please_enter_email_id))
             return false
         }
 
-        if (!AppValidator.isValidEmail(mEmailIdLiveData.value!!)) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_valid_email_id))
+        if (!AppValidator.isValidEmail(mEmailIdLiveData.value.orEmpty())) {
+            showToast(Global.string(R.string.please_enter_valid_email_id))
             return false
         }
         if ((mOtpLiveData.value?.length ?: 0) != 4) {
@@ -193,7 +193,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
         /*if (mPasswordLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_password))
+            showToast(Global.string(R.string.please_enter_password))
             return false
         }*/
         return true
@@ -337,7 +337,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
         }
 
         if (mPasswordLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_password))
+            showToast(Global.string(R.string.please_enter_password))
             return false
         }
 
@@ -402,12 +402,12 @@ class SignUpToHomeViewModel : BaseViewModel() {
 
     private fun isValidForgotPassword(): Boolean {
         if (mEmailIdLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_email_id))
+            showToast(Global.string(R.string.please_enter_email_id))
             return false
         }
 
-        if (!AppValidator.isValidEmail(mEmailIdLiveData.value!!)) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_valid_email_id))
+        if (!AppValidator.isValidEmail(mEmailIdLiveData.value.orEmpty())) {
+            showToast(Global.string(R.string.please_enter_valid_email_id))
             return false
         }
         return true
@@ -444,7 +444,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidPassword(mPasswordLiveData.value!!)) {
+        if (!AppValidator.isValidPassword(mPasswordLiveData.value.orEmpty())) {
             showToast("Please enter valid password")
             return false
         }
@@ -463,11 +463,11 @@ class SignUpToHomeViewModel : BaseViewModel() {
 
     private fun isValidSignUp(): Boolean {
         if (mNameLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_your_name))
+            showToast(Global.string(R.string.please_enter_your_name))
             return false
         }
 
-        if (!AppValidator.isValidName(mNameLiveData.value!!)) {
+        if (!AppValidator.isValidName(mNameLiveData.value.orEmpty())) {
             showToast("lease enter a valid user name")
             return false
         }
@@ -478,12 +478,12 @@ class SignUpToHomeViewModel : BaseViewModel() {
         }
 
         if (mEmailIdLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_email_id))
+            showToast(Global.string(R.string.please_enter_email_id))
             return false
         }
 
-        if (!AppValidator.isValidEmail(mEmailIdLiveData.value!!)) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_valid_email_id))
+        if (!AppValidator.isValidEmail(mEmailIdLiveData.value.orEmpty())) {
+            showToast(Global.string(R.string.please_enter_valid_email_id))
             return false
         }
 
@@ -492,17 +492,17 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidMobileNumber(mMobileNumberLiveData.value!!)) {
+        if (!AppValidator.isValidMobileNumber(mMobileNumberLiveData.value.orEmpty())) {
             showToast("Please your valid phone number")
             return false
         }
 
         if (mPasswordLiveData.value.isNullOrEmpty()) {
-            showToast(Global.baseActivity.getString(R.string.please_enter_password))
+            showToast(Global.string(R.string.please_enter_password))
             return false
         }
 
-        if (!AppValidator.isValidPassword(mPasswordLiveData.value!!)) {
+        if (!AppValidator.isValidPassword(mPasswordLiveData.value.orEmpty())) {
             showToast("Please your valid password")
             return false
         }

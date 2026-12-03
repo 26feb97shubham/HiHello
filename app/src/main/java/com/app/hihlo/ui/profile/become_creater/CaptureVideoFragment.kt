@@ -178,7 +178,7 @@ class CaptureVideoFragment : Fragment() {
         }
 
         val imageFiles = try {
-            imageList.mapIndexed { index, item -> uriToFile(item.imageUri!!, index) }
+            imageList.mapIndexedNotNull { index, item -> item.imageUri?.let { uriToFile(it, index) } }
         } catch (exception: IOException) {
             Log.e(TAG, "Unable to read selected creator photos", exception)
             Toast.makeText(requireContext(), "Unable to read selected photos. Please try again.", Toast.LENGTH_SHORT).show()

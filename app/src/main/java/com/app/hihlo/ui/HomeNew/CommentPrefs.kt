@@ -21,6 +21,23 @@ object CommentPrefs {
         Log.e("CACHE", "Saved postId=$postId size=${payload.comments.size}")
     }
 
+    /**
+     * String-id variants: ids come from the API/arguments as strings and may be empty
+     * before a reel/post is selected. `toInt()` used to crash there (HH-025); an id that is
+     * not a number now skips the cache instead.
+     */
+    fun savePayload(context: Context, postId: String, payload: Payload) {
+        val id = postId.toIntOrNull()
+        if (id == null) {
+            Log.w("CACHE", "Not caching comments for non-numeric id '$postId'")
+            return
+        }
+        savePayload(context, id, payload)
+    }
+
+    fun getPayload(context: Context, currentPostId: String): Payload? =
+        currentPostId.toIntOrNull()?.let { getPayload(context, it) }
+
     fun getPayload(context: Context, currentPostId: Int): Payload? {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 

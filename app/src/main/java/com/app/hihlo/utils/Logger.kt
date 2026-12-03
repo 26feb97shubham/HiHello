@@ -6,6 +6,8 @@ import java.util.Date
 import java.util.Locale
 
 fun logD(message: String) {
+    // Debug-only: release builds must not write app or network data to logcat (HH-001).
+    if (!com.app.hihlo.BuildConfig.DEBUG) return
     val logMessage = "${getCurrentTimeStamp()} [HiHlo]: $message\n"
     Log.d("HiHlo", logMessage)
 }

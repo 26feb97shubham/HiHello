@@ -31,6 +31,7 @@ class ProfilePostViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     profileLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -59,6 +60,7 @@ class ProfilePostViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     otherUserProfileLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
