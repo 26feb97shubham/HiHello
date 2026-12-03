@@ -272,8 +272,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 requireContext().applicationContext,
                 currentReelsList.map { reel ->
                     com.app.hihlo.model.home.response.Post(
-                        asset_type = "V",
-                        playback_url = reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
+                        asset_type = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) "I" else "V",
+                        playback_url = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) null else reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
                     )
                 },
                 pageSize = currentReelsList.size
@@ -1020,8 +1020,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     requireContext().applicationContext,
                     currentReelsList.drop(position + 2).take(1).map { nextReel ->
                         com.app.hihlo.model.home.response.Post(
-                            asset_type = "V",
-                            playback_url = nextReel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: nextReel.assetUrl.trim()
+                            asset_type = if (nextReel.assetType.equals("I", ignoreCase = true) || nextReel.assetType.equals("image", ignoreCase = true)) "I" else "V",
+                            playback_url = if (nextReel.assetType.equals("I", ignoreCase = true) || nextReel.assetType.equals("image", ignoreCase = true)) null else nextReel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: nextReel.assetUrl.trim()
                         )
                     },
                     pageSize = 1
@@ -1594,8 +1594,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                 requireContext().applicationContext,
                                 newReels.map { reel ->
                                     com.app.hihlo.model.home.response.Post(
-                                        asset_type = "V",
-                                        playback_url = reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
+                                        asset_type = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) "I" else "V",
+                                        playback_url = if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) null else reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
                                     )
                                 },
                                 pageSize = newReels.size
