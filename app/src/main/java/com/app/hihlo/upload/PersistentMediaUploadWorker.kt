@@ -95,19 +95,17 @@ class PersistentMediaUploadWorker(
                 if (!original.isFile || original.length() <= 0L) {
                     return permanentFailure(jobDirectory, "Selected video is missing")
                 }
-                if (original.length() > MAX_VIDEO_BYTES) {
-                    return permanentFailure(jobDirectory, "Video must be 5 MB or smaller")
-                }
+                MediaUploadLimits.requireFileWithinLimit(original)
                 val sourceDurationMs = readDurationMs(original)
                 val trimStartMs = inputData.getLong(KEY_RENDER_TRIM_START_MS, 0L).coerceAtLeast(0L)
                 val requestedTrimEndMs = inputData.getLong(KEY_RENDER_TRIM_END_MS, -1L)
                 val effectiveTrimEndMs = requestedTrimEndMs.takeIf {
                     it > trimStartMs && it <= sourceDurationMs
                 } ?: sourceDurationMs
-                if (uploadType == "status" &&
-                    (effectiveTrimEndMs - trimStartMs).coerceAtLeast(0L) > STORY_MAX_DURATION_MS
-                ) {
-                    return permanentFailure(jobDirectory, "Story videos can be up to 30 seconds")
+                if (uploadType == "status") {
+                    MediaUploadLimits.requireStoryDuration(
+                        (effectiveTrimEndMs - trimStartMs).coerceAtLeast(0L)
+                    )
                 }
                 setProgress(workDataOf(KEY_PROGRESS to 2, KEY_STAGE to "processing"))
                 val output = inputData.getString(KEY_RENDER_OUTPUT_PATH)?.let(::File)
@@ -146,15 +144,12 @@ class PersistentMediaUploadWorker(
                 return permanentFailure(jobDirectory, "Selected media file is missing")
             }
 
-            // Enforce the product's confirmed video limit at the final upload boundary.
-            if (assetType == "V" || sourceFiles.any { MultipartUtils.isVideo(it) }) {
-                sourceFiles.forEach { file ->
-                    if (file.length() > MAX_VIDEO_BYTES) {
-                        return permanentFailure(jobDirectory, "Video must be 5 MB or smaller")
-                    }
-                    if (uploadType == "status" && readDurationMs(file) > STORY_MAX_DURATION_MS) {
-                        return permanentFailure(jobDirectory, "Story videos can be up to 30 seconds")
-                    }
+            // Enforce the 5 MiB cap for every selected asset (images and videos)
+            // immediately before normalization/upload. Story duration is video-only.
+            sourceFiles.forEach { file ->
+                MediaUploadLimits.requireFileWithinLimit(file)
+                if ((assetType == "V" || MultipartUtils.isVideo(file)) && uploadType == "status") {
+                    MediaUploadLimits.requireStoryDuration(readDurationMs(file))
                 }
             }
 
@@ -171,10 +166,10 @@ class PersistentMediaUploadWorker(
                         isVideo = assetType == "V" || MultipartUtils.isVideo(file)
                     )
                 }
-                if ((assetType == "V" || MultipartUtils.isVideo(normalized)) &&
-                    normalized.length() > MAX_VIDEO_BYTES
-                ) {
-                    throw IllegalArgumentException("Processed video exceeds the 5 MB upload limit")
+                // The actual multipart payload must also satisfy the cap after conversion.
+                MediaUploadLimits.requireFileWithinLimit(normalized)
+                if ((assetType == "V" || MultipartUtils.isVideo(normalized)) && uploadType == "status") {
+                    MediaUploadLimits.requireStoryDuration(readDurationMs(normalized))
                 }
                 val percent = 5 + ((index + 1) * 10 / sourceFiles.size)
                 setProgress(workDataOf(KEY_PROGRESS to percent, KEY_STAGE to "preparing"))
@@ -468,8 +463,6 @@ class PersistentMediaUploadWorker(
     companion object {
         private const val CHANNEL_ID = "hihlo_media_uploads"
         private const val UPLOAD_NOTIFICATION_ID = 7402
-        private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
-        private const val STORY_MAX_DURATION_MS = 30_000L
         private const val MAX_RETRY_COUNT = 3
         private val RETRYABLE_HTTP_CODES = setOf(408, 425, 429, 500, 502, 503, 504)
         const val KEY_JOB_DIRECTORY = "job_directory"
