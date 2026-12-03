@@ -1219,24 +1219,9 @@ class AddReelFragment : Fragment() {
                 "Unable to prepare the selected media for upload."
             }
 
-            if (shouldReturnHome) {
-                // Remove the editor from the navigation stack before conversion/upload.
-                // Prefer the explicit Home destination, with an Activity fallback only
-                // if the current navigation stack is in an unexpected state.
-                val navController = findNavController()
-                val returnedToHome = navController.popBackStack(R.id.homeNewFragment, false)
-                if (!returnedToHome) {
-                    if (homeActivity != null) homeActivity.popBackToHome()
-                    else navController.navigate(R.id.homeNewFragment)
-                }
-
-                // This process-scoped handoff survives editor teardown and starts work
-                // only after Home has had its next display frame.
-                viewModel.enqueueAfterHomeFrame(uploadTask)
-            } else {
-                // Profile-origin uploads stay on Profile and use the existing flow.
-                uploadTask.invoke()
-            }
+            // Navigation already happened before any View/bitmap preparation.
+            // This only schedules the process-scoped IO conversion/upload pipeline.
+            uploadTask.invoke()
         } catch (error: Exception) {
             isUploadEnqueued = false
             binding.uploadButton.isEnabled = true
