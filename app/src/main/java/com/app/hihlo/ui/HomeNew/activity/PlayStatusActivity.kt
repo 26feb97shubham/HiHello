@@ -549,7 +549,9 @@ class PlayStatusActivity : AppCompatActivity() {
         progressHandler.removeCallbacksAndMessages(null)
 
         val rawUrl = story.asset_url ?: ""
-        val validUrl = if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) "https://$rawUrl" else rawUrl
+        val validUrl = normalizeStoryMediaUrl(rawUrl)
+        currentStoryPlaybackUrl = null
+        hasTriedAssetUrlFallback = false
 
         if (isImageStory(story)) {
             binding.storyBackground.visibility = View.VISIBLE
@@ -592,7 +594,7 @@ class PlayStatusActivity : AppCompatActivity() {
             binding.storyBackground.visibility = View.VISIBLE
             binding.storyImage.visibility = View.GONE
             binding.playerView.visibility = View.VISIBLE
-            // Video playback must always use the server-generated playback_url.
+            // Prefer the server playback URL, but fall back to the original asset URL.
             val playbackRawUrl = sequenceOf(story.playback_url, story.asset_url)
                 .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
                 .firstOrNull()
@@ -603,8 +605,9 @@ class PlayStatusActivity : AppCompatActivity() {
                 }
             val playbackUrl = normalizeStoryMediaUrl(playbackRawUrl)
             currentStoryPlaybackUrl = playbackUrl
-            hasTriedAssetUrlFallback = story.asset_url.isNullOrBlank() ||
-                normalizeStoryMediaUrl(story.asset_url) == playbackUrl
+            hasTriedAssetUrlFallback = story.asset_url
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::normalizeStoryMediaUrl) == playbackUrl || story.asset_url.isNullOrBlank()
             // Reuse the same ExoPlayer slot that the pagination prefetch queue warmed.
             player = com.app.hihlo.ui.HomeNew.adapter.FeedPlayer.acquire(this, playbackUrl, 0L)
             player?.repeatMode = Player.REPEAT_MODE_OFF
