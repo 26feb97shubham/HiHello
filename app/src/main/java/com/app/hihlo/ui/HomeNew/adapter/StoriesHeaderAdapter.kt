@@ -65,8 +65,12 @@ class StoriesHeaderAdapter(
                     it.updateUploadStage(pendingUploadStage)
                 }
             }
-            rvStories.adapter = statusAdapter
+            // Re-setting the same adapter throws away and rebinds every avatar.
+            if (rvStories.adapter !== statusAdapter) rvStories.adapter = statusAdapter
             rvStories.itemAnimator = null
+            rvStories.setHasFixedSize(true)
+            (rvStories.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+                ?.initialPrefetchItemCount = 5
         }
     }
 }

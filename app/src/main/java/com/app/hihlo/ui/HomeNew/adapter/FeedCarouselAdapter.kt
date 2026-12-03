@@ -104,15 +104,13 @@ class FeedCarouselAdapter(
         }
 
      //   holder.progressBar.visibility = View.VISIBLE
+        // The page spinner is not shown, so no new progress drawable is built per page bind.
         holder.progressBar.visibility = View.GONE
-        val progressDrawable = holder.progressBar.context.createPinkProgressDrawable(36f)
-        holder.progressBar.indeterminateDrawable = progressDrawable
 
         Glide.with(holder.imageView.context)
             .load(formattedUrl)
             .priority(Priority.HIGH)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
-        //    .placeholder(progressDrawable)
             .transition(DrawableTransitionOptions.withCrossFade(150))
             .fitCenter()
             .listener(object : RequestListener<Drawable> {

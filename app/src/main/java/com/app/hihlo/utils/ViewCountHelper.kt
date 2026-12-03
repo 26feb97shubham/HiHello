@@ -10,6 +10,7 @@ import com.app.hihlo.preferences.Preferences
 import com.app.hihlo.ui.signUpToHome.LoginResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 object ViewCountHelper {
@@ -17,6 +18,8 @@ object ViewCountHelper {
     private const val PREFS_NAME = "hihlo_view_counts_pref"
     private const val KEY_SEEN_POSTS = "seen_posts_user_"
     private const val KEY_SEEN_REELS = "seen_reels_user_"
+
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // In-memory cache keyed by userId
     private var cachedUserId: Int? = null
@@ -64,6 +67,13 @@ object ViewCountHelper {
      */
     fun markPostSeen(context: Context?, postId: Int?, authorId: Int? = null) {
         if (postId == null || postId <= 0 || context == null) return
+        // Called from the Home feed's onBind: the session JSON parse, the prefs rewrite and the
+        // network call all run off the main thread so binding a row never waits on them.
+        val appContext = context.applicationContext
+        backgroundScope.launch { markPostSeenNow(appContext, postId, authorId) }
+    }
+
+    private suspend fun markPostSeenNow(context: Context, postId: Int, authorId: Int?) {
         val loginData = Preferences.getCustomModelPreference<LoginResponse>(context, LOGIN_DATA)
         val currentUserId = loginData?.payload?.userId ?: return
         val token = loginData.payload?.authToken ?: return
@@ -80,13 +90,12 @@ object ViewCountHelper {
             persistSeenPosts(context, currentUserId)
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val res = ApiRepository().postSeenApi("Bearer $token", PostSeenRequest(postId = postId))
-                Log.d(TAG, "Post $postId seen recorded for user $currentUserId: ${res.message}")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error recording post seen for $postId: ${e.message}")
-            }
+        try {
+            val res = ApiRepository().postSeenApi("Bearer $token", PostSeenRequest(postId = postId))
+            Log.d(TAG, "Post $postId seen recorded for user $currentUserId: ${res.message}")
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Error recording post seen for $postId: ${e.message}")
         }
     }
 

@@ -44,3 +44,30 @@ Main risks concentrate on low-end hardware: decoder limits (HH-021), main-thread
 4. **Network**: Android Studio Network Inspector during 10 minutes of Reels and 5 minutes of an open chat; count requests and Firestore writes (Firebase console usage).
 5. **Frame pacing**: `adb shell dumpsys gfxinfo com.app.hihlo framestats` after scrolling Home and Notifications.
 6. Record all numbers with device model, OS and build hash in [TEST_EXECUTION_EVIDENCE.md](TEST_EXECUTION_EVIDENCE.md).
+
+## 5. Home feed speed pass (December 2026)
+
+Code changes only; nothing was built or measured (same limits as above).
+
+| Area | Before | After |
+|---|---|---|
+| Home API response | `Log.e(Gson().toJson(response))` of the whole Home payload on the main thread for every page (and 10 other responses) | Removed |
+| Row bind: view count | `ViewCountHelper.markPostSeen` parsed the session JSON and rewrote the seen-ids prefs set on the main thread for every bound row | Whole call moved to a background coroutine |
+| Row bind: timestamp | `TimeUtils.parseDate` built up to 11 `SimpleDateFormat`s and threw a `ParseException` per missed pattern, per bind | Per-thread formatters, no exceptions, small LRU of parsed dates |
+| Like / comment / follow | `notifyItemChanged(position)` re-ran the full bind: image reload, video cover reset, carousel and caption rebuilt | Payload rebind of counters and buttons only (also for DiffUtil changes) |
+| Image prefetch | First 6 previews preloaded at a size bind never used (memory cache miss) | Next 3 rows preloaded while scrolling with the exact bind request (memory-cache hit); carousels downloaded to disk |
+| Video cover size | Depended on the recycled row's old height, so the cache key changed | Uses the post's own media height |
+| First layout | One extra screen of rows bound before the first frame | No extra space on the first layout, half a screen while scrolling |
+| Stories row | Request fired 1 s after the feed, then shown after another 1 s; every refresh `notifyDataSetChanged()`; full-size avatar decodes; a log line per avatar | Request fired with the feed, shown on arrival, DiffUtil updates, 74 dp decodes, adapter not reset on rebind |
+| Carousel pages | New progress drawable allocated per page bind | Removed |
+| Settings write | `LOGIN_DATA` re-serialised to prefs on every feed page | Only when `isCreator` changes |
+
+### Device test steps
+
+1. Install a debug build on a mid/low-end phone (e.g. a Galaxy A-series) and on a Pixel-class phone.
+2. Cold start: `adb shell am force-stop com.app.hihlo`, then `adb shell am start -W -n com.app.hihlo/.MainActivity` (launcher activity). Note `TotalTime`, and time until the first post and the stories row show.
+3. Scroll smoothness: `adb shell dumpsys gfxinfo com.app.hihlo reset`, fling the Home feed down for 30 posts and back, then `adb shell dumpsys gfxinfo com.app.hihlo` and compare "Janky frames" and the 90th/95th percentile with the previous build.
+4. Images: on a throttled network (Developer options or a slow Wi-Fi), scroll at reading speed. The next photo should already be sharp when it enters the screen, with no logo placeholder flash.
+5. Like, comment and follow on a photo, a carousel (swipe to page 2 first) and a playing video: the media must not flicker, reload, jump back to page 1 or restart.
+6. Stories: open Home and check the stories row appears together with the first post. View a story and come back: only the viewed ring turns grey, the other avatars do not blink.
+7. Check view counts still go up once per post (post seen API in the network inspector).

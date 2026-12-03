@@ -26,16 +26,37 @@ object TimeUtils {
         "july", "aug", "sep", "oct", "nov", "dec"
     )
 
+    // SimpleDateFormat is expensive to build and not thread-safe: keep one set per thread
+    // instead of creating up to 11 formatters (and throwing a ParseException for every
+    // pattern that misses) each time a feed row binds its timestamp.
+    private val threadFormats = object : ThreadLocal<Array<SimpleDateFormat>>() {
+        override fun initialValue(): Array<SimpleDateFormat> = Array(ISO_FORMATS.size) { i ->
+            SimpleDateFormat(ISO_FORMATS[i], Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+        }
+    }
+
+    // The same created_at strings are parsed again on every rebind and every scroll pass.
+    private val parsedCache = object : LinkedHashMap<String, Long>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 512
+    }
+
     fun parseDate(createdAt: String?): Date? {
         if (createdAt.isNullOrBlank()) return null
-        for (pattern in ISO_FORMATS) {
-            try {
-                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                val parsed = sdf.parse(createdAt)
-                if (parsed != null) return parsed
-            } catch (_: Exception) {}
+        synchronized(parsedCache) { parsedCache[createdAt] }?.let { return Date(it) }
+        val formats = threadFormats.get() ?: return null
+        for (sdf in formats) {
+            // Same matching rules as sdf.parse(String), without the exception on a miss.
+            val parsed = try {
+                sdf.parse(createdAt, java.text.ParsePosition(0))
+            } catch (_: Exception) {
+                null
+            }
+            if (parsed != null) {
+                synchronized(parsedCache) { parsedCache[createdAt] = parsed.time }
+                return parsed
+            }
         }
         return null
     }
