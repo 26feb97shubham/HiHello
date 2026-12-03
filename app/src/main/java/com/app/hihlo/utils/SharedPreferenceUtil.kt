@@ -29,7 +29,7 @@ private constructor(val context: Context) {
         set(value) = sharedPreferences.set("deviceToken", value)
 
     var isLanguageSelected: Boolean
-        get() = sharedPreferences["isLanguageSelected", false]!!
+        get() = sharedPreferences["isLanguageSelected", false] ?: false
         set(value) = sharedPreferences.set("isLanguageSelected", value)
 
     var selectedLanguage: String
@@ -37,7 +37,7 @@ private constructor(val context: Context) {
         set(value) = sharedPreferences.set("selectedLanguage", value)
 
     var isLogin: Boolean
-        get() = sharedPreferences["isLogin", false]!!
+        get() = sharedPreferences["isLogin", false] ?: false
         set(value) = sharedPreferences.set("isLogin", value)
 
     var firstName: String

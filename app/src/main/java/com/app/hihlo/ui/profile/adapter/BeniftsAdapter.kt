@@ -29,7 +29,7 @@ class BeniftsAdapter(
         if (resultList == null) {
             return 0
         } else {
-            return resultList?.size!!
+            return resultList?.size ?: 0
         }
     }
 
@@ -40,7 +40,7 @@ class BeniftsAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(resultList!![position], position)
+        holder.bind(resultList?.getOrNull(position) ?: return, position)
     }
 
     fun setData(it: List<Benefits>?) {

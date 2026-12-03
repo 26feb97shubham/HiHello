@@ -431,7 +431,9 @@ class SearchNewFragment : BaseFragment<FragmentSearchNewBinding>() {
                     val targetUserId = RTVariable.USER_ID.toInt().toString()
 
                     // Safe check: if statusListGlobal is null or empty, show retry message and re-fetch
-                    if (statusListGlobal == null || statusListGlobal!!.isEmpty()) {
+                    // statusListGlobal is lateinit: reading it before the stories load threw
+                    // UninitializedPropertyAccessException (HH-030).
+                    if (!::statusListGlobal.isInitialized || statusListGlobal.isEmpty()) {
                         Toast.makeText(
                             requireContext(),
                             "Loading stories, please wait...",
@@ -444,7 +446,7 @@ class SearchNewFragment : BaseFragment<FragmentSearchNewBinding>() {
                         )
                         // No return – just don't navigate. The lambda will finish normally.
                     } else {
-                        if (statusListGlobal!!.isEmpty()) {
+                        if (statusListGlobal.isEmpty()) {
                             return@SearchAdapter
                         }
                         val location = IntArray(2)
@@ -497,7 +499,7 @@ class SearchNewFragment : BaseFragment<FragmentSearchNewBinding>() {
         binding.searchEdittext.doAfterTextChanged {
             val query = it?.toString()?.trim() ?: ""
             searchJob?.cancel()
-            searchJob = lifecycleScope.launch {
+            searchJob = viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                 delay(400)
                 if (query.isEmpty()) {
                     isSearchStarted = false
@@ -1170,7 +1172,7 @@ class SearchNewFragment : BaseFragment<FragmentSearchNewBinding>() {
                 }
 
                 UCrop.REQUEST_CROP -> {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     Log.i("TAG", "onActivityResult: " + resultUri)
                     val file = MediaUtils.uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                     uploadImage(file, "I")
@@ -1219,6 +1221,14 @@ class SearchNewFragment : BaseFragment<FragmentSearchNewBinding>() {
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     val urlCdn = Preferences.getCustomModelPreference<LoginResponse>(
@@ -1255,6 +1265,10 @@ class SearchNewFragment : BaseFragment<FragmentSearchNewBinding>() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 // Handle error
                 ex.printStackTrace()

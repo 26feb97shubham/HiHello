@@ -1750,7 +1750,7 @@ class SingleVideoCallActivity :BaseActivity<ActivitySingleVideoCallBinding>(), C
                 }
             }
         }
-        enforcementHandler.postDelayed(enforcementRunnable!!, 0)
+        enforcementRunnable?.let { enforcementHandler.postDelayed(it, 0) }
     }
     private fun routeToBluetooth() {
         desiredAudioRoute = "bluetooth"

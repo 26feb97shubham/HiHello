@@ -926,7 +926,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
     }
 
     private fun sharePost(imageUrl: String) {
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             try {
                 val imageFile = File(requireContext().cacheDir, "shared_image.jpg")
 

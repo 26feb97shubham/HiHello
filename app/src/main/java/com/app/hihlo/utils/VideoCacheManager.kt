@@ -26,17 +26,11 @@ object VideoCacheManager {
 
     @Synchronized
     fun getCache(context: Context): SimpleCache {
-        if (simpleCache == null) {
-            val cacheDir = File(context.cacheDir, "video_cache")
-            val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_SIZE)
-            val databaseProvider = StandaloneDatabaseProvider(context)
-            simpleCache = SimpleCache(
-                cacheDir,
-                evictor,
-                databaseProvider
-            )
-        }
-        return simpleCache!!
+        simpleCache?.let { return it }
+        val cacheDir = File(context.cacheDir, "video_cache")
+        val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_SIZE)
+        val databaseProvider = StandaloneDatabaseProvider(context)
+        return SimpleCache(cacheDir, evictor, databaseProvider).also { simpleCache = it }
     }
 
     fun buildCacheDataSource(context: Context): CacheDataSource.Factory {

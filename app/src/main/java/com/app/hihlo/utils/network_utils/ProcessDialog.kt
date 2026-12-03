@@ -25,10 +25,12 @@ object ProcessDialog {
     }
     fun start(context: Context) {
         if (!isShowing()) {
-            if (!(context as Activity).isFinishing) {
+            // A non-Activity context cannot host a dialog; a destroyed Activity crashes on show().
+            val activity = context as? Activity
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 progressDialog = Dialog(context)
                 progressDialog?.setCancelable(false)
-                progressDialog?.window!!.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                progressDialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 progressDialog?.setContentView(R.layout.view_progress_dialog)
                 progressDialog?.findViewById<android.widget.ImageView>(R.id.iv_spinner)?.let { iv ->
                     val rotateAnimation = android.view.animation.RotateAnimation(
@@ -50,9 +52,7 @@ object ProcessDialog {
 
     fun dismiss() {
         try {
-            if (progressDialog != null && progressDialog!!.isShowing) {
-                progressDialog!!.dismiss()
-            }
+            progressDialog?.takeIf { it.isShowing }?.dismiss()
         } catch (e: IllegalArgumentException) {
             // Handle or log or ignore
         } catch (e: Exception) {
@@ -65,7 +65,7 @@ object ProcessDialog {
 
     fun isShowing(): Boolean {
         return if (progressDialog != null) {
-            progressDialog!!.isShowing
+            progressDialog?.isShowing == true
         } else {
             false
         }

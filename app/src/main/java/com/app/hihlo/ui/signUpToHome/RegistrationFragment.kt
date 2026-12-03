@@ -546,8 +546,9 @@ class RegistrationFragment : BaseNewFragment<FragmentRegistrationBinding, SignUp
             val task = GoogleSignIn.getSignedInAccountFromIntent(data)
             try {
                 val account = task.getResult(ApiException::class.java)
-                if (account != null) {
-                    firebaseAuthWithGoogle(account.idToken!!)
+                val idToken = account?.idToken
+                if (idToken != null) {
+                    firebaseAuthWithGoogle(idToken)
                 } else {
                     showToast("Sign-in canceled")
                 }

@@ -121,7 +121,7 @@ class OtpFragment :
                 viewBinding.underline.show()
             }
         }
-        countDownTimer!!.start()
+        countDownTimer?.start()
     }
 
     private fun otpListener(viewBinding: FragmentOtpBinding) {

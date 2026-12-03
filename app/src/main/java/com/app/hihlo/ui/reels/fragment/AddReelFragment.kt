@@ -1,5 +1,6 @@
 package com.app.hihlo.ui.reels.fragment
 
+import com.app.hihlo.utils.network_utils.ProcessDialog
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.res.Resources
@@ -2564,6 +2565,14 @@ class AddReelFragment : Fragment() {
         val uploadObserver = transferUtility.upload(bucketName, objectKey, file)
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     val cdnRaw = Preferences.getCustomModelPreference<LoginResponse>(context, LOGIN_DATA)?.payload?.AWS_CDN_URL?.trim()?.trimEnd('/')
                     val mediaUrl = if (!cdnRaw.isNullOrEmpty()) {
@@ -2612,6 +2621,10 @@ class AddReelFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 requireActivity().runOnUiThread { showProgressPercentage(false) }
                 logD("S3 Upload Error: ${ex.message}")
             }
@@ -2636,6 +2649,14 @@ class AddReelFragment : Fragment() {
         showProgressPercentage(true)
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     showProgressPercentage(false)
                     val cdnRaw = Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.AWS_CDN_URL?.trim()?.trimEnd('/')
@@ -2671,6 +2692,10 @@ class AddReelFragment : Fragment() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 showProgressPercentage(false)
                 logD("S3 Upload Error: ${ex.message}")
             }

@@ -587,7 +587,7 @@ class CommentReelBottomSheet : BottomSheetDialogFragment() {
                 if (hasTime) {
                     binding.ivTimeIcon.visibility = View.VISIBLE
                     binding.tvCreatorTime.visibility = View.VISIBLE
-                    val formattedTime = com.app.hihlo.utils.TimeUtils.getRelativeTime(timeAgo!!)
+                    val formattedTime = com.app.hihlo.utils.TimeUtils.getRelativeTime(timeAgo.orEmpty())
                     binding.tvCreatorTime.text = formattedTime.ifEmpty { timeAgo }
                 } else {
                     binding.ivTimeIcon.visibility = View.GONE

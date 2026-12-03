@@ -1112,7 +1112,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     }
 
     private fun sharePost(imageUrl: String) {
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             try {
                 val imageFile = File(requireContext().cacheDir, "shared_image.jpg")
                 withContext(Dispatchers.IO) {
@@ -2472,7 +2472,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                     }
 
                     UCrop.REQUEST_CROP -> {
-                        val resultUri = UCrop.getOutput(data!!)
+                        val resultUri = data?.let { UCrop.getOutput(it) }
                         Log.i("TAG", "onActivityResult: " + resultUri)
                         val file = MediaUtils.uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                         uploadImage(file, "I")
@@ -2488,7 +2488,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                     findNavController().navigate(R.id.action_homeNewFragment_to_addReelFragment)
 
                 } else if (requestCode == UCrop.REQUEST_CROP) {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     if (resultUri != null) {
                         // get cropped image info
                         val extras = data.extras

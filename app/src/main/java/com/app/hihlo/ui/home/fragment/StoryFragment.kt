@@ -189,13 +189,13 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
     private fun pauseSeekBar() {
         isSeekBarRunning = false
         seekBarElapsedTime += System.currentTimeMillis() - seekBarStartTime
-        seekBarHandler?.removeCallbacks(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.removeCallbacks(it) }
     }
 
     private fun resumeSeekBar(seekBar: SeekBar) {
         isSeekBarRunning = true
         seekBarStartTime = System.currentTimeMillis()
-        seekBarHandler?.post(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.post(it) }
     }
 
     private fun pausePlayer() {
@@ -311,7 +311,7 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
                 }
             }
         }
-        seekBarHandler?.post(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.post(it) }
     }
     private fun navigateToOtherStory() {
         if (otherStoryData.isNotEmpty()) {
@@ -442,6 +442,8 @@ class StoryFragment : BaseFragment<FragmentStoryBinding>() {
 
 
     override fun onDestroyView() {
+        // The seek-bar runnable reads the binding every 16 ms; stop it with the view.
+        seekBarRunnable?.let { seekBarHandler?.removeCallbacks(it) }
         storyPlayerListener?.let { listener ->
             if (::exoPlayer.isInitialized) exoPlayer.removeListener(listener)
         }

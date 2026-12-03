@@ -233,12 +233,13 @@ class TrimVideoActivity : BaseActivity<ActivityTrimVideoBinding>() {
             try {
                 val outputFile = File(cacheDir, "trimmed_${System.currentTimeMillis()}.mp4")
                 extractor = MediaExtractor()
-                extractor.setDataSource(this, videoUri!!, null)
+                val sourceUri = requireNotNull(videoUri) { "No video selected to trim" }
+                extractor.setDataSource(this, sourceUri, null)
                 muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
                 try {
                     val ret = MediaMetadataRetriever()
-                    ret.setDataSource(this, videoUri!!)
+                    ret.setDataSource(this, sourceUri)
                     val rot = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                     ret.release()
                     muxer.setOrientationHint(rot)
@@ -267,7 +268,7 @@ class TrimVideoActivity : BaseActivity<ActivityTrimVideoBinding>() {
                         if (info.size < 0) break
                         info.presentationTimeUs = sampleTime - startUs
                         info.flags = extractor.sampleFlags
-                        muxer.writeSampleData(trackMap[track]!!, buffer, info)
+                        muxer.writeSampleData(trackMap.getValue(track), buffer, info)
                         extractor.advance()
                     }
                     extractor.unselectTrack(track)

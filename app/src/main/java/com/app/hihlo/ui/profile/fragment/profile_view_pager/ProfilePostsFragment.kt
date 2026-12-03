@@ -60,9 +60,9 @@ class ProfilePostsFragment : Fragment(), PaginatingFragment {
         _binding = AdapterShowMediaViewPagerBinding.inflate(inflater, container, false)
 
         Log.d("PROFILE_REFRESH_DEBUG", "ProfilePostsFragment onCreateView")
-        posts = requireArguments().getParcelable("posts_data")!!
-        isMyProfile = requireArguments().getString("isMyProfile")!!
-        userId = requireArguments().getString("userId")!!
+        posts = requireNotNull(requireArguments().getParcelable("posts_data")) { "posts_data argument is required" }
+        isMyProfile = requireArguments().getString("isMyProfile").orEmpty()
+        userId = requireArguments().getString("userId").orEmpty()
 
         if (posts.pagination.total == 0) {
             binding.noPostsFoundPlaceholder.isVisible = true

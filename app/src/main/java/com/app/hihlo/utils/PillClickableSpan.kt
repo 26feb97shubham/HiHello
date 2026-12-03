@@ -78,7 +78,7 @@ class PillClickableSpan(
 
         // Draw the actual text
         paint.color = textColor
-        canvas.drawText(text!!, start, end, x, y.toFloat(), paint)
+        canvas.drawText(text ?: return, start, end, x, y.toFloat(), paint)
 
         paint.color = originalColor
     }

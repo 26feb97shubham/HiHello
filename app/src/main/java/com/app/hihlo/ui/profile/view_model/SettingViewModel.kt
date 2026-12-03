@@ -92,7 +92,7 @@ class SettingViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidPassword(mNewPasswordLiveData.value!!)) {
+        if (!AppValidator.isValidPassword(mNewPasswordLiveData.value.orEmpty())) {
             showToast("Please enter valid new password")
             return false
         }

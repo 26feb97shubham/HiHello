@@ -552,7 +552,7 @@ class SecondStoryFragment : Fragment() {
                 }
             }
         }
-        seekBarHandler?.post(seekBarRunnable!!)
+        seekBarRunnable?.let { seekBarHandler?.post(it) }
     }
 
     private fun pauseSeekBar() {
@@ -565,7 +565,7 @@ class SecondStoryFragment : Fragment() {
         if (!isSeekBarRunning && seekBarElapsedTime < seekBarDuration) {
             seekBarStartTime = System.currentTimeMillis() - seekBarElapsedTime
             isSeekBarRunning = true
-            seekBarHandler?.post(seekBarRunnable!!)
+            seekBarRunnable?.let { seekBarHandler?.post(it) }
         }
     }
 

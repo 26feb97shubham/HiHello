@@ -711,7 +711,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 startProgressUpdates()
             }
         }
-        exoPlayer.addListener(reelPlayerListener!!)
+        reelPlayerListener?.let { exoPlayer.addListener(it) }
     }
 
     fun openSideOptions(reelId: Int, position: Int, view: View) {
@@ -871,7 +871,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     }
 
     private fun shareReel(assetUrl: String) {
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             try {
                 val imageFile = File(requireContext().cacheDir, "video_thumbnail.jpg")
 
@@ -1246,7 +1246,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 UserPreference.selectedMediaToUpload = selectedBottomSheetType
                 findNavController().navigate(R.id.action_reelsFragment_to_addReelFragment)
             } else if (requestCode == UCrop.REQUEST_CROP) {
-                val resultUri = UCrop.getOutput(data!!)
+                val resultUri = data?.let { UCrop.getOutput(it) }
                 UserPreference.seletedUri = resultUri ?: Uri.EMPTY
                 UserPreference.selectedMediaList = if (resultUri != null) mutableListOf(resultUri) else mutableListOf()
                 UserPreference.selectedMediaType = "I"

@@ -938,8 +938,9 @@ class NotificationFragment : BaseFragment<FragmentNotificationBinding>() {
             }
 
             isReel -> {
-                if (myReels != null && myReels!!.data.isNotEmpty()) {
-                    val reelsList = myReels!!.data.toReelList()
+                val reelsSnapshot = myReels
+                if (reelsSnapshot != null && reelsSnapshot.data.isNotEmpty()) {
+                    val reelsList = reelsSnapshot.data.toReelList()
                     val targetPos = adapter.findMatchingReelIndex(data)
 
                     findNavController().navigate(
@@ -959,7 +960,7 @@ class NotificationFragment : BaseFragment<FragmentNotificationBinding>() {
             }
 
             isPost -> {
-                if (myPosts != null && myPosts!!.data.isNotEmpty()) {
+                if (myPosts?.data?.isNotEmpty() == true) {
                     val targetPos = adapter.findMatchingPostIndex(data)
                     val targetImageIdx = adapter.findMatchingPostImageIndex(data, myPosts?.data?.getOrNull(targetPos))
 

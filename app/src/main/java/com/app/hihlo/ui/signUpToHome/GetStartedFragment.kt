@@ -115,8 +115,9 @@ class GetStartedFragment :
             val task = GoogleSignIn.getSignedInAccountFromIntent(data)
             try {
                 val account = task.getResult(ApiException::class.java)
-                if (account != null) {
-                    firebaseAuthWithGoogle(account.idToken!!)
+                val idToken = account?.idToken
+                if (idToken != null) {
+                    firebaseAuthWithGoogle(idToken)
                 } else {
                     ProcessDialog.dismissDialog(true)
                     showToast("Sign-in canceled")
@@ -176,8 +177,8 @@ class GetStartedFragment :
                     showToast(response?.message ?: "")
                     Preferences.setStringPreference(requireContext(), IS_LOGIN, "2")
                     Preferences.setStringPreference(requireContext(), LOGIN_TYPE, "G")
-                    Preferences.setCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA, response!!)
-                    AccountSessionManager.saveSession(requireContext(), response!!)
+                    Preferences.setCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA, response)
+                    AccountSessionManager.saveSession(requireContext(), response)
                     updateUserOnFirebase(response?.payload)
                     
                     startScreen(HomeActivity())
@@ -332,8 +333,7 @@ class GetStartedFragment :
             rv.adapter = carouselAdapter
 
             if (snapHelper == null) {
-                snapHelper = LinearSnapHelper()
-                snapHelper!!.attachToRecyclerView(rv)
+                snapHelper = LinearSnapHelper().also { it.attachToRecyclerView(rv) }
             }
 
             binding.dotsIndicator.attachToRecyclerView(rv)
@@ -350,7 +350,7 @@ class GetStartedFragment :
 
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     if (newState == RecyclerView.SCROLL_STATE_IDLE) {
-                        val snap = snapHelper!!.findSnapView(lm) ?: return
+                        val snap = snapHelper?.findSnapView(lm) ?: return
                         currentSnappedPosition = lm.getPosition(snap)
                     }
                 }

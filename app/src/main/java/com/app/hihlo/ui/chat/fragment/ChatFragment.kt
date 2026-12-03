@@ -495,6 +495,12 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
         }
         keyboardLayoutListener = null
         rootView = null
+        // Voice-message playback updates rows of this view every second; stop it with the view
+        // so the runnable never touches a destroyed binding and the player is released.
+        handler.removeCallbacksAndMessages(null)
+        currentPlayer?.release()
+        currentPlayer = null
+        currentAudioPlayingPos = -1
         super.onDestroyView()
         viewModel.stopMessagesListener()
     }
@@ -1274,7 +1280,7 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
 //                UserPreference.selectedMediaToUpload = selectedBottomSheetType
 //                findNavController().navigate(R.id.action_profileFragment_to_addReelFragment)
             }else if (requestCode==UCrop.REQUEST_CROP){
-                val resultUri = UCrop.getOutput(data!!)
+                val resultUri = data?.let { UCrop.getOutput(it) }
                 val fileImage = uriToFile(resultUri ?: Uri.EMPTY,requireActivity())
                 uploadImage(fileImage, MediaType.IMAGE.name, "")
             }
@@ -1891,6 +1897,14 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     // Upload completed successfully
@@ -1923,6 +1937,10 @@ class ChatFragment : BaseFragment<FragmentChatBinding>(), MessageAdapter.AudioPl
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 // Handle error
                 isRecordingPressed=false

@@ -32,11 +32,11 @@ class AccountCarouselAdapter(
 
             val handle = when {
                 !payload?.username.isNullOrBlank() -> {
-                    val u = payload.username!!.trim()
+                    val u = payload?.username.orEmpty().trim()
                     if (u.startsWith("@")) u else "@$u"
                 }
                 !payload?.userName.isNullOrBlank() -> {
-                    val u = payload.userName!!.trim()
+                    val u = payload?.userName.orEmpty().trim()
                     if (u.startsWith("@")) u else "@$u"
                 }
                 !payload?.email.isNullOrBlank() -> payload.email

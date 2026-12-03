@@ -71,7 +71,7 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
         }
 
         for (index in wanted) {
-            val url = urlAt(index)!!.trim()
+            val url = urlAt(index)?.trim() ?: continue
             if (slots.any { it.index == index && it.url == url }) continue
             val free = slots.firstOrNull { it.index !in wanted } ?: continue
             assign(free, index, url)

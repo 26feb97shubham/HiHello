@@ -103,7 +103,7 @@ class AddCountryFragment :
                     cityAdapter.updateSelectedPosition(-1)
                     mViewModel.getCityListApi(page, false)
                 }
-                searchHandler.postDelayed(searchRunnable!!, 250)
+                searchRunnable?.let { searchHandler.postDelayed(it, 250) }
             }
         })
     }

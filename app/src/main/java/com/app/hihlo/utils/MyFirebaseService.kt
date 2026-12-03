@@ -80,7 +80,7 @@ class MyFirebaseService : FirebaseMessagingService() {
                 if (isForegroundServiceRunning(applicationContext, OnClearFromRecentService::class.java) && !isAppOnForeground(applicationContext)) {
                     val intent = Intent("app_background_action").setPackage(packageName)
                     sendBroadcast(intent)
-                } else if (AppStateLiveData.instance.getIsForeground().value != null && !AppStateLiveData.instance.getIsForeground().value!!) {
+                } else if (AppStateLiveData.instance.getIsForeground().value == false) {
                     val intent = Intent("app_background_action").setPackage(packageName)
                     sendBroadcast(intent)
                 }

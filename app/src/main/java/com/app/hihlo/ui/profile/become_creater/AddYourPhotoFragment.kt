@@ -143,7 +143,7 @@ class AddYourPhotoFragment : Fragment() {
         if (resultCode==RESULT_OK){
             when(requestCode){
                 UCrop.REQUEST_CROP -> {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     imageList[selectedPosition].imageUri = resultUri
                     adapter.notifyDataSetChanged()
                     checkButtonState()

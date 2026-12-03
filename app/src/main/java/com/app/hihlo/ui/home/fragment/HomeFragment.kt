@@ -138,6 +138,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
 
     private fun refreshData() {
         Handler(Looper.getMainLooper()).postDelayed({
+            // The screen may be gone after the 1 s delay.
+            if (!isAdded || view == null) return@postDelayed
             creatorsList.clear()
             currentPage = 1
             hitServiceListApi(currentPage, selectedGender)
@@ -445,7 +447,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
                     uploadImage(file, "V")
                 }
                 UCrop.REQUEST_CROP -> {
-                    val resultUri = UCrop.getOutput(data!!)
+                    val resultUri = data?.let { UCrop.getOutput(it) }
                     Log.i("TAG", "onActivityResult: "+resultUri)
                     val file = MediaUtils.uriToFile(resultUri ?: Uri.EMPTY, requireActivity())
                     uploadImage(file, "I")
@@ -544,6 +546,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
         // Listen to upload events
         uploadObserver.setTransferListener(object : TransferListener {
             override fun onStateChanged(id: Int, state: TransferState) {
+                // The upload can finish after the user left this screen; requireContext() and
+                // binding would crash then (HH-026). Only close the progress dialog.
+                if (!isAdded) {
+                    if (state == TransferState.COMPLETED || state == TransferState.FAILED || state == TransferState.CANCELED) {
+                        ProcessDialog.dismissDialog(true)
+                    }
+                    return
+                }
                 if (state == TransferState.COMPLETED) {
                     ProcessDialog.dismissDialog(true)
                     // Upload completed successfully
@@ -569,6 +579,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>() {
             }
 
             override fun onError(id: Int, ex: Exception) {
+                if (!isAdded) {
+                    ProcessDialog.dismissDialog(true)
+                    return
+                }
                 ProcessDialog.dismissDialog(true)
                 // Handle error
                 ex.printStackTrace()

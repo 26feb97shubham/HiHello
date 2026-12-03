@@ -99,7 +99,7 @@ class MusicPickerBottomSheet : BottomSheetDialogFragment() {
     }
     
     private fun fetchAndSelectSong(song: MusicSong) {
-        lifecycleScope.launch(Dispatchers.IO) {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
                 pbLoading.visibility = View.VISIBLE
                 rvMusic.visibility = View.GONE
@@ -132,7 +132,7 @@ class MusicPickerBottomSheet : BottomSheetDialogFragment() {
     }
     
     private fun searchSongs(query: String) {
-        lifecycleScope.launch(Dispatchers.IO) {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
                 pbLoading.visibility = View.VISIBLE
                 rvMusic.visibility = View.GONE

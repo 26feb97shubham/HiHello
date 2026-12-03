@@ -184,7 +184,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidEmail(mEmailIdLiveData.value!!)) {
+        if (!AppValidator.isValidEmail(mEmailIdLiveData.value.orEmpty())) {
             showToast(Global.string(R.string.please_enter_valid_email_id))
             return false
         }
@@ -406,7 +406,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidEmail(mEmailIdLiveData.value!!)) {
+        if (!AppValidator.isValidEmail(mEmailIdLiveData.value.orEmpty())) {
             showToast(Global.string(R.string.please_enter_valid_email_id))
             return false
         }
@@ -444,7 +444,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidPassword(mPasswordLiveData.value!!)) {
+        if (!AppValidator.isValidPassword(mPasswordLiveData.value.orEmpty())) {
             showToast("Please enter valid password")
             return false
         }
@@ -467,7 +467,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidName(mNameLiveData.value!!)) {
+        if (!AppValidator.isValidName(mNameLiveData.value.orEmpty())) {
             showToast("lease enter a valid user name")
             return false
         }
@@ -482,7 +482,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidEmail(mEmailIdLiveData.value!!)) {
+        if (!AppValidator.isValidEmail(mEmailIdLiveData.value.orEmpty())) {
             showToast(Global.string(R.string.please_enter_valid_email_id))
             return false
         }
@@ -492,7 +492,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidMobileNumber(mMobileNumberLiveData.value!!)) {
+        if (!AppValidator.isValidMobileNumber(mMobileNumberLiveData.value.orEmpty())) {
             showToast("Please your valid phone number")
             return false
         }
@@ -502,7 +502,7 @@ class SignUpToHomeViewModel : BaseViewModel() {
             return false
         }
 
-        if (!AppValidator.isValidPassword(mPasswordLiveData.value!!)) {
+        if (!AppValidator.isValidPassword(mPasswordLiveData.value.orEmpty())) {
             showToast("Please your valid password")
             return false
         }

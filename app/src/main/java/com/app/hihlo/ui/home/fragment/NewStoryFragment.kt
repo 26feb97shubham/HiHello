@@ -65,7 +65,7 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
             if (!isAdded || view == null) return
 
             if (currentPage < storyList.size - 1) {
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     CommonUtils.hideKeyboard(requireActivity())
                     delay(80)
                     binding.storyViewPager.setCurrentItem(binding.storyViewPager.currentItem + 1, false)
@@ -249,7 +249,7 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
 
     override fun onVideoEnd() {
         if (currentPage < storyList.size - 1) {
-            lifecycleScope.launch {
+            viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                 if (isAdded){
                     CommonUtils.hideKeyboard(requireActivity())
                 }
@@ -282,7 +282,7 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
     override fun leftClickAreaClicked() {
         val prev = binding.storyViewPager.currentItem - 1
         if (prev >= 0) {
-            lifecycleScope.launch {
+            viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                 CommonUtils.hideKeyboard(requireActivity())
                 if (storyList[prev].asset_type == "I") delay(80)
                 binding.storyViewPager.setCurrentItem(prev, false)
@@ -296,7 +296,7 @@ class NewStoryFragment : Fragment(), NewStoryPagerAdapter.OnStoryActionListener 
         handler.removeCallbacks(slideRunnable)
         val next = binding.storyViewPager.currentItem + 1
         if (next < storyList.size) {
-            lifecycleScope.launch {
+            viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                 CommonUtils.hideKeyboard(requireActivity())
                 if (storyList[next].asset_type == "I") delay(80)
                 binding.storyViewPager.setCurrentItem(next, false)

@@ -62,9 +62,9 @@ class ProfileReelsFragment : Fragment(), PaginatingFragment {
         savedInstanceState: Bundle?,
     ): View {
         _binding = AdapterShowMediaViewPagerBinding.inflate(inflater, container, false)
-        reels = requireArguments().getParcelable("reels_data")!!
-        isMyProfile = requireArguments().getString("isMyProfile")!!
-        userId = requireArguments().getString("userId")!!
+        reels = requireNotNull(requireArguments().getParcelable("reels_data")) { "reels_data argument is required" }
+        isMyProfile = requireArguments().getString("isMyProfile").orEmpty()
+        userId = requireArguments().getString("userId").orEmpty()
 
         if (reels.pagination.total == 0) {
             binding.noPostsFoundPlaceholder.isVisible = true
