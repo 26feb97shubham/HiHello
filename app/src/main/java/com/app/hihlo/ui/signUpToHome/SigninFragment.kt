@@ -48,6 +48,8 @@ class SigninFragment :
     private lateinit var googleSignInClient: GoogleSignInClient
     private val RC_SIGN_IN = 1001
     private lateinit var firebaseAuth: FirebaseAuth
+    private var googleClientConfigured = false
+    private var isGoogleAuthInProgress = false
 
     override fun onInitDataBinding(viewBinding: FragmentSigninBinding) {
         mViewModel.mEmailIdLiveData.value = ""
@@ -63,20 +65,25 @@ class SigninFragment :
     }
 
     private fun setObserver() {
-        mViewModel.loginResponse.observe(this) {
-            if (it?.peekContent() != null) {
-                it.peekContent().payload?.let { data ->
-                    Preferences.setStringPreference(requireContext(), IS_LOGIN, "2")
-                    Preferences.setCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA, it.peekContent())
-                    com.app.hihlo.utils.AccountSessionManager.saveSession(requireContext(), it.peekContent())
-                    CommonUtils.hideKeyboard(requireActivity())
-                    updateUserOnFirebase(it.peekContent().payload)
-
-                    startScreen(HomeActivity())
-                    requireActivity().finish()
-                }
-                mViewModel.loginResponse.value = null
+        mViewModel.loginResponse.observe(this) { event ->
+            val response = event?.peekContent() ?: return@observe
+            val payload = response.payload
+            if (payload != null) {
+                isGoogleAuthInProgress = false
+                ProcessDialog.dismissDialog(true)
+                Preferences.setStringPreference(requireContext(), IS_LOGIN, "2")
+                Preferences.setCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA, response)
+                com.app.hihlo.utils.AccountSessionManager.saveSession(requireContext(), response)
+                CommonUtils.hideKeyboard(requireActivity())
+                updateUserOnFirebase(payload)
+                startScreen(HomeActivity())
+                requireActivity().finish()
+            } else if (isGoogleAuthInProgress) {
+                isGoogleAuthInProgress = false
+                ProcessDialog.dismissDialog(true)
+                showToast(response.message?.takeIf { it.isNotBlank() } ?: "Your Google account could not be linked to HiHello.")
             }
+            mViewModel.loginResponse.value = null
         }
 
         mViewModel.socialLoginResponse.observe(this) {
@@ -161,13 +168,16 @@ class SigninFragment :
 
     private fun setUpGoogleSignUp() {
         firestore = FirebaseFirestore.getInstance()
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestIdToken(getString(R.string.default_web_client_id)) // Get this from firebase console
-            .requestEmail()
-            .build()
-
-        googleSignInClient = GoogleSignIn.getClient(requireActivity(), gso)
         firebaseAuth = FirebaseAuth.getInstance()
+        val webClientId = getString(R.string.default_web_client_id).trim()
+        googleClientConfigured = webClientId.isNotEmpty()
+        if (!googleClientConfigured) {
+            Log.e("GoogleSignIn", "default_web_client_id is empty; check Firebase google-services.json")
+        }
+        val optionsBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+        if (googleClientConfigured) optionsBuilder.requestIdToken(webClientId)
+        googleSignInClient = GoogleSignIn.getClient(requireActivity(), optionsBuilder.build())
     }
 
     private fun clickTermsConditions(viewBinding: FragmentSigninBinding) {
@@ -293,32 +303,50 @@ class SigninFragment :
     }
 
     private fun signInWithGoogle() {
-        googleSignInClient.signOut()
+        if (!googleClientConfigured) {
+            showToast("Google Sign-In configuration is missing. Please contact support.")
+            return
+        }
+        isGoogleAuthInProgress = true
         ProcessDialog.showDialog(requireActivity(), true)
-        val signInIntent = googleSignInClient.signInIntent
-        startActivityForResult(signInIntent, RC_SIGN_IN)
+        try {
+            // Do not sign out before launching the chooser; it races with the account flow.
+            startActivityForResult(googleSignInClient.signInIntent, RC_SIGN_IN)
+        } catch (error: Exception) {
+            isGoogleAuthInProgress = false
+            ProcessDialog.dismissDialog(true)
+            Log.e("GoogleSignIn", "Unable to launch Google account chooser", error)
+            showToast("Unable to start Google Sign-In. Please try again.")
+        }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == RC_SIGN_IN) {
-            Log.e("GoogleSignIn", "resultCode = $resultCode, data = $data")
-            val task = GoogleSignIn.getSignedInAccountFromIntent(data)
-            try {
-                val account = task.getResult(ApiException::class.java)
-                if (account?.idToken != null) {
-                    logD("GoogleSignIn:: IdToken = ${account.idToken ?: ""}")
-                    firebaseAuthWithGoogle(account.idToken!!)
-                } else {
-                    logD("GoogleSignIn:: Google Sign-in failed")
-                    showToast("Google Sign-in failed")
-                }
-            } catch (e: ApiException) {
-                logD("GoogleSignIn:: ${e.message ?: e.localizedMessage ?: ""}")
-                showToast(e.message ?: e.localizedMessage ?: "")
+        if (requestCode != RC_SIGN_IN) return
+        try {
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data)
+                .getResult(ApiException::class.java)
+            val idToken = account?.idToken?.takeIf { it.isNotBlank() }
+            if (idToken == null) {
+                isGoogleAuthInProgress = false
                 ProcessDialog.dismissDialog(true)
+                Log.e("GoogleSignIn", "Google returned an empty ID token; verify Web Client ID and OAuth clients")
+                showToast("Google sign-in could not get an ID token. Please check app configuration.")
+                return
             }
+            // Never write the ID token to Logcat; it is a bearer credential.
+            firebaseAuthWithGoogle(idToken)
+        } catch (e: ApiException) {
+            isGoogleAuthInProgress = false
+            ProcessDialog.dismissDialog(true)
+            Log.e("GoogleSignIn", "Account selection failed with status code " + e.statusCode, e)
+            if (e.statusCode != 12501) showToast("Google Sign-In failed (code " + e.statusCode + "). Please try again.")
+        } catch (e: Exception) {
+            isGoogleAuthInProgress = false
+            ProcessDialog.dismissDialog(true)
+            Log.e("GoogleSignIn", "Unexpected account selection error", e)
+            showToast("Google Sign-In failed. Please try again.")
         }
     }
 
@@ -326,10 +354,20 @@ class SigninFragment :
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         firebaseAuth.signInWithCredential(credential)
             .addOnCompleteListener(requireActivity()) { task ->
+                ProcessDialog.dismissDialog(true)
                 if (task.isSuccessful) {
-                    hitSocialLoginApi(firebaseAuth.currentUser)
+                    val firebaseUser = task.result?.user ?: firebaseAuth.currentUser
+                    if (firebaseUser == null) {
+                        isGoogleAuthInProgress = false
+                        Log.e("GoogleSignIn", "Firebase sign-in succeeded without a Firebase user")
+                        showToast("Google authentication did not return a user. Please retry.")
+                    } else {
+                        hitSocialLoginApi(firebaseUser)
+                    }
                 } else {
-                    showToast("Authentication Failed")
+                    isGoogleAuthInProgress = false
+                    Log.e("GoogleSignIn", "Firebase credential exchange failed", task.exception)
+                    showToast(task.exception?.localizedMessage ?: "Firebase authentication failed. Please try again.")
                 }
             }
     }
@@ -338,7 +376,7 @@ class SigninFragment :
         val socialLoginRequest = SocialLoginRequest(
             name = currentUser?.displayName,
             email = currentUser?.email,
-            profile_image = currentUser?.photoUrl.toString(),
+            profile_image = currentUser?.photoUrl?.toString(),
             social_id = currentUser?.uid,
             social_type = "G",
             deviceToken = Preferences.getStringPreference(requireContext(), FCM_TOKEN),
