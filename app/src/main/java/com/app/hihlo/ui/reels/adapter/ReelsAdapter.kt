@@ -227,7 +227,7 @@ class ReelAdapter(
             reelImageView.alpha = 0f
             reelImageView.isVisible = false
             playerView.setKeepContentOnPlayerReset(true)
-            boundIsImage = reel.assetType == "I"
+            boundIsImage = reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)
             boundThumb = if (boundIsImage) null else reel.thumbnail?.trim()?.takeIf { it.isNotEmpty() }
             //RTVariable.REELS_POSITION = adapterPosition
             if (from=="profile"){
@@ -496,7 +496,7 @@ class ReelAdapter(
             Glide.with(itemView.context).clear(reelImageView)
             reelImageView.setImageDrawable(null)
 
-            if (reel.assetType == "I") {
+            if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) {
                 reelImageView.isVisible = true
                 reelImageView.alpha = 1f
                 playerView.isVisible = false
@@ -597,10 +597,13 @@ class ReelAdapter(
                 }
             }
         }
-        // Images use asset_url; videos must use playback_url only.
+        // Prefer the CDN playback URL, but fall back to the original asset URL.
         fun Reel.mediaUrl(): String =
-            if (assetType == "I") assetUrl
-            else playback_url?.trim().orEmpty()
+            if (assetType.equals("I", ignoreCase = true) || assetType.equals("image", ignoreCase = true)) {
+                assetUrl.trim()
+            } else {
+                playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: assetUrl.trim()
+            }
 
         fun setControlsVisibility(visible: Boolean, animate: Boolean = true) {
             val targetAlpha = if (visible) 1f else 0f
