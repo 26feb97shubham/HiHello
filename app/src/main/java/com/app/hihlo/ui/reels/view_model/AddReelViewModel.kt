@@ -55,10 +55,14 @@ class AddReelViewModel : ViewModel() {
     fun enqueueAfterHomeFrame(action: () -> Unit) {
         MediaUploadProcessScope.scope.launch {
             withContext(Dispatchers.Main.immediate) {
-                // Wait for the next vsync instead of relying on an arbitrary Handler delay.
+                // Choreographer frame callbacks run before traversal/draw. Waiting for
+                // two callbacks lets Home complete one traversal/draw before any editor
+                // bitmap snapshot is allowed to occupy the main thread.
                 suspendCancellableCoroutine<Unit> { continuation ->
                     Choreographer.getInstance().postFrameCallback {
-                        if (continuation.isActive) continuation.resume(Unit)
+                        Choreographer.getInstance().postFrameCallback {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
                     }
                 }
                 action()
