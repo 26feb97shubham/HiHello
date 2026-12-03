@@ -32,7 +32,11 @@ class FeedCarouselAdapter(
         val container: FrameLayout,
         val imageView: ImageView,
         val progressBar: ProgressBar
-    ) : RecyclerView.ViewHolder(container)
+    ) : RecyclerView.ViewHolder(container) {
+        // Set on every bind: page holders are shared between carousels through a
+        // common RecycledViewPool, so the callback must belong to the current adapter.
+        var doubleTapCallback: ((x: Float, y: Float) -> Unit)? = null
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImageViewHolder {
         val container = FrameLayout(parent.context).apply {
@@ -65,59 +69,33 @@ class FeedCarouselAdapter(
         container.addView(imageView)
      //   container.addView(progressBar)
 
-        // Preload all carousel images in background threads
-        urls.forEach { raw ->
-            val formatted = if (!raw.startsWith("http://") && !raw.startsWith("https://")) "https://$raw" else raw
-            Glide.with(parent.context)
-                .load(formatted)
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .preload()
-        }
+        // No per-holder preloading here: it used to decode every carousel image at
+        // full resolution each time a page holder was created, which caused frame
+        // drops while scrolling. ViewPager2's offscreenPageLimit loads neighbours.
+
+        val holder = ImageViewHolder(container, imageView, progressBar)
 
         val gestureDetector = android.view.GestureDetector(
             parent.context,
             object : android.view.GestureDetector.SimpleOnGestureListener() {
                 override fun onDown(e: MotionEvent): Boolean = true
                 override fun onDoubleTap(e: MotionEvent): Boolean {
-                    onDoubleTap?.invoke(e.x, e.y)
+                    holder.doubleTapCallback?.invoke(e.x, e.y)
                     return true
                 }
             }
         )
         imageView.isClickable = true
         imageView.isFocusable = true
-        var downX = 0f
-        var downY = 0f
-        val touchSlop = android.view.ViewConfiguration.get(parent.context).scaledTouchSlop
-        imageView.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.x
-                    downY = event.y
-                    view.parent?.requestDisallowInterceptTouchEvent(false)
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = kotlin.math.abs(event.x - downX)
-                    val dy = kotlin.math.abs(event.y - downY)
-                    if (dx > touchSlop && dx > dy) {
-                        // Keep horizontal image paging inside ViewPager2; let the
-                        // vertical feed receive genuine up/down gestures.
-                        view.parent?.requestDisallowInterceptTouchEvent(true)
-                    } else if (dy > touchSlop && dy > dx) {
-                        view.parent?.requestDisallowInterceptTouchEvent(false)
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.parent?.requestDisallowInterceptTouchEvent(false)
-                }
-            }
-            gestureDetector.onTouchEvent(event)
-        }
+        // Swipe-axis locking is handled by NestedScrollableHost around the ViewPager2.
+        // Here we only detect double-tap to like; the pager still receives drags.
+        imageView.setOnTouchListener { _, event -> gestureDetector.onTouchEvent(event) }
 
-        return ImageViewHolder(container, imageView, progressBar)
+        return holder
     }
 
     override fun onBindViewHolder(holder: ImageViewHolder, position: Int) {
+        holder.doubleTapCallback = onDoubleTap
         val url = urls[position]
         val formattedUrl = if (!url.startsWith("http://") && !url.startsWith("https://")) {
             "https://$url"
