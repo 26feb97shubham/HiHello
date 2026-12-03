@@ -984,23 +984,27 @@ class AddReelFragment : Fragment() {
         }
 
         if (shouldReturnHome) {
-            val navController = findNavController()
-            navController.navigate(
-                R.id.homeNewFragment,
-                null,
-                androidx.navigation.NavOptions.Builder()
-                    .setLaunchSingleTop(true)
-                    .setRestoreState(true)
-                    .setPopUpTo(R.id.homeNewFragment, inclusive = false, saveState = true)
-                    .setEnterAnim(0)
-                    .setExitAnim(0)
-                    .setPopEnterAnim(0)
-                    .setPopExitAnim(0)
-                    .build()
-            )
-            (activity as? HomeActivity)?.let {
-                it.updateBottomBarState(R.id.homeNewFragment)
-                it.showBottomElements()
+            // Pop the editor back to the existing Home destination instead of navigating
+            // to another Home instance. This is shared by Post, Reel and Story uploads.
+            // HomeActivity also has a safe fallback when Home is not already on the stack.
+            val homeActivity = activity as? HomeActivity
+            if (homeActivity != null) {
+                homeActivity.popBackToHome()
+            } else {
+                val navController = findNavController()
+                navController.navigate(
+                    R.id.homeNewFragment,
+                    null,
+                    androidx.navigation.NavOptions.Builder()
+                        .setLaunchSingleTop(true)
+                        .setRestoreState(true)
+                        .setPopUpTo(R.id.homeNewFragment, inclusive = false, saveState = true)
+                        .setEnterAnim(0)
+                        .setExitAnim(0)
+                        .setPopEnterAnim(0)
+                        .setPopExitAnim(0)
+                        .build()
+                )
             }
 
             // The snapshot is now independent of this Fragment. Start enqueueing only
