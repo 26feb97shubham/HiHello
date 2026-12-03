@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import androidx.fragment.app.activityViewModels
@@ -162,18 +164,29 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
             return
         }
         val token = "Bearer $authToken"
-        viewModel.enqueueBackgroundUpload(
-            context = requireContext().applicationContext,
-            token = token,
-            uploadType = "status",
-            assetType = if (MultipartUtils.isVideo(file)) "V" else "I",
-            caption = binding.caption.getString(),
-            mediaFiles = listOf(file)
-        )
-        // Return to Home immediately; the process-scoped upload continues in background.
-        (activity as? UploadStatusActivity)?.apply {
+        val appContext = requireContext().applicationContext
+        val assetType = if (MultipartUtils.isVideo(file)) "V" else "I"
+        val captionText = binding.caption.getString()
+        val uploadActivity = activity as? UploadStatusActivity
+
+        // Close the upload screen first so the user lands on Home before the
+        // background upload pipeline is even enqueued.
+        uploadActivity?.apply {
             setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
             finish()
         }
+
+        // A short main-loop handoff lets the previous Home Activity resume and
+        // draw before URI normalization, storage transfer and the Story API begin.
+        Handler(Looper.getMainLooper()).postDelayed({
+            viewModel.enqueueBackgroundUpload(
+                context = appContext,
+                token = token,
+                uploadType = "status",
+                assetType = assetType,
+                caption = captionText,
+                mediaFiles = listOf(file)
+            )
+        }, 50L)
     }
 }
