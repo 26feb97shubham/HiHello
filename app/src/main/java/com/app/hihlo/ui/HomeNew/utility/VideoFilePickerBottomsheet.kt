@@ -42,8 +42,6 @@ import com.app.hihlo.utils.RTVariable
 import com.google.android.material.shape.ShapeAppearanceModel
 import androidx.core.net.toUri
 
-private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
-
 class VideoFilePickerBottomsheet : BottomSheetDialogFragment() {
 
     private var _binding: FilePickerForStatusBinding? = null
@@ -353,10 +351,6 @@ class VideoFilePickerBottomsheet : BottomSheetDialogFragment() {
             holder.txtDuration.text = formatDuration(item.duration)
 
             holder.itemView.setOnClickListener {
-                if (item.fileSize > MAX_VIDEO_BYTES) {
-                    Toast.makeText(requireContext(), "Video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
                 val uri = item.uri
                 com.app.hihlo.preferences.UserPreference.mediaUploadSource = "home"
                 com.app.hihlo.preferences.UserPreference.selectedMediaToUpload = "reel"

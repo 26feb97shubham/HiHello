@@ -115,7 +115,7 @@ class PersistentMediaUploadWorker(
                 if (!original.isFile || original.length() <= 0L) {
                     return permanentFailure(jobDirectory, "Selected video is missing")
                 }
-                MediaUploadLimits.requireFileWithinLimit(original)
+                MediaUploadLimits.requireNonEmptyFile(original)
                 val sourceDurationMs = readDurationMs(original)
                 val trimStartMs = inputData.getLong(KEY_RENDER_TRIM_START_MS, 0L).coerceAtLeast(0L)
                 val requestedTrimEndMs = inputData.getLong(KEY_RENDER_TRIM_END_MS, -1L)
@@ -164,10 +164,10 @@ class PersistentMediaUploadWorker(
                 return permanentFailure(jobDirectory, "Selected media file is missing")
             }
 
-            // Enforce the 5 MiB cap for every selected asset (images and videos)
-            // immediately before normalization/upload. Story duration is video-only.
+            // Every selected asset must exist and be non-empty (no size cap)
+            // before normalization/upload. Story duration is video-only.
             sourceFiles.forEach { file ->
-                MediaUploadLimits.requireFileWithinLimit(file)
+                MediaUploadLimits.requireNonEmptyFile(file)
                 if ((assetType == "V" || MultipartUtils.isVideo(file)) && uploadType == "status") {
                     MediaUploadLimits.requireStoryDuration(readDurationMs(file))
                 }
@@ -186,8 +186,8 @@ class PersistentMediaUploadWorker(
                         isVideo = assetType == "V" || MultipartUtils.isVideo(file)
                     )
                 }
-                // The actual multipart payload must also satisfy the cap after conversion.
-                MediaUploadLimits.requireFileWithinLimit(normalized)
+                // The converted multipart payload must also exist and be non-empty.
+                MediaUploadLimits.requireNonEmptyFile(normalized)
                 if ((assetType == "V" || MultipartUtils.isVideo(normalized)) && uploadType == "status") {
                     MediaUploadLimits.requireStoryDuration(readDurationMs(normalized))
                 }
