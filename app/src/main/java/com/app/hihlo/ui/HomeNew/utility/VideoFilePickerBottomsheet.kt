@@ -42,6 +42,8 @@ import com.app.hihlo.utils.RTVariable
 import com.google.android.material.shape.ShapeAppearanceModel
 import androidx.core.net.toUri
 
+private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
+
 class VideoFilePickerBottomsheet : BottomSheetDialogFragment() {
 
     private var _binding: FilePickerForStatusBinding? = null
@@ -81,6 +83,10 @@ class VideoFilePickerBottomsheet : BottomSheetDialogFragment() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
+            if (result.data?.getBooleanExtra("persistent_upload_enqueued", false) == true) {
+                dismiss()
+                return@registerForActivityResult
+            }
             val data = result.data
             val trimmedUriString = data?.getStringExtra(ProfileFragment.EXTRA_CROPPED_URI) ?: data?.getStringExtra("uri")
             val returnedType = data?.getStringExtra("type") ?: ""
@@ -347,8 +353,15 @@ class VideoFilePickerBottomsheet : BottomSheetDialogFragment() {
             holder.txtDuration.text = formatDuration(item.duration)
 
             holder.itemView.setOnClickListener {
+                if (item.fileSize > MAX_VIDEO_BYTES) {
+                    Toast.makeText(requireContext(), "Video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 val uri = item.uri
+                com.app.hihlo.preferences.UserPreference.mediaUploadSource = "home"
                 com.app.hihlo.preferences.UserPreference.selectedMediaToUpload = "reel"
+                com.app.hihlo.preferences.UserPreference.selectedVideoTrimStartMs = 0L
+                com.app.hihlo.preferences.UserPreference.selectedVideoTrimEndMs = -1L
                 val intent = Intent(requireContext(), com.app.hihlo.imageVideoConverter.ImageVideoConverter::class.java).apply {
                     putExtra("uri", uri.toString())
                     putExtra("isVideo", true)

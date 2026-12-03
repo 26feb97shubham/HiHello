@@ -25,6 +25,7 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.work.WorkInfo
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -71,6 +72,8 @@ import com.app.hihlo.ui.reels.view_model.AddReelViewModel
 import com.app.hihlo.ui.reels.view_model.ReelsViewModel
 import com.app.hihlo.ui.signUpToHome.LoginResponse
 import com.app.hihlo.upload.UploaderFactory
+import com.app.hihlo.upload.PersistentMediaUploadManager
+import com.app.hihlo.upload.PersistentMediaUploadWorker
 import com.app.hihlo.utils.BlockReportUserDialog
 import com.app.hihlo.utils.CommonUtils.showCustomDialogWithBinding
 import com.app.hihlo.utils.ImageThumbnailUtils
@@ -134,6 +137,16 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     private var isUploadBottomSheetOpen = false
     private var isShareActivityOpen = false
 
+
+    private fun wasPersistentUploadHandled(id: java.util.UUID): Boolean =
+        requireContext().getSharedPreferences("persistent_media_uploads", Context.MODE_PRIVATE)
+            .getBoolean(id.toString(), false)
+
+    private fun markPersistentUploadHandled(id: java.util.UUID) {
+        requireContext().getSharedPreferences("persistent_media_uploads", Context.MODE_PRIVATE)
+            .edit().putBoolean(id.toString(), true).apply()
+    }
+
     override fun getLayoutId(): Int {
         return R.layout.fragment_home_new
     }
@@ -157,6 +170,75 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         addReelViewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
             storiesHeaderAdapter.updateUploadProgress(progress)
         }
+        // Observe WorkManager's persisted upload state so the avatar percentage is
+        // restored after Activity recreation or process restart.
+        PersistentMediaUploadManager.observeHomeUploads(requireContext())
+            .observe(viewLifecycleOwner) { workInfos ->
+                val running = workInfos.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                val queued = workInfos.firstOrNull {
+                    it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+                }
+                val active = running ?: queued
+                if (active != null) {
+                    val progress = active.progress.getInt(
+                        PersistentMediaUploadWorker.KEY_PROGRESS,
+                        if (active.state == WorkInfo.State.RUNNING) 1 else 0
+                    )
+                    addReelViewModel.updateHomeUploadProgress(progress)
+                }
+
+                // Process completed jobs even when the next upload is already queued.
+                val completedJobs = workInfos.filter {
+                    it.state == WorkInfo.State.SUCCEEDED && !wasPersistentUploadHandled(it.id)
+                }
+                if (active == null && completedJobs.isNotEmpty()) {
+                    addReelViewModel.updateHomeUploadProgress(100)
+                }
+                completedJobs.forEach { completed ->
+                    markPersistentUploadHandled(completed.id)
+                    RTVariable.IS_MEDIA_UPLOADED = true
+                    when (completed.inputData.getString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE)) {
+                        "status" -> {
+                            Toast.makeText(requireContext(), "Your Story Uploaded Successfully", Toast.LENGTH_SHORT).show()
+                            viewModel5.hitStatusDataApi(
+                                "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken,
+                                "0"
+                            )
+                        }
+                        "reel" -> Toast.makeText(requireContext(), "Your Video Uploaded Successfully", Toast.LENGTH_SHORT).show()
+                        else -> Toast.makeText(requireContext(), "Your Post Uploaded Successfully", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                if (active == null && completedJobs.isNotEmpty()) {
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        delay(900)
+                        if (isAdded && addReelViewModel.getHomeUploadProgress().value == 100) {
+                            addReelViewModel.updateHomeUploadProgress(null)
+                        }
+                    }
+                }
+
+                val failedJobs = workInfos.filter {
+                    it.state == WorkInfo.State.FAILED && !wasPersistentUploadHandled(it.id)
+                }
+                if (active == null && failedJobs.isNotEmpty()) {
+                    addReelViewModel.updateHomeUploadProgress(null)
+                }
+                failedJobs.forEach { failed ->
+                    markPersistentUploadHandled(failed.id)
+                    Toast.makeText(
+                        requireContext(),
+                        failed.outputData.getString(PersistentMediaUploadWorker.KEY_ERROR)
+                            ?: "Media upload failed. Please try again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                if (active == null && completedJobs.isEmpty() && failedJobs.isEmpty() &&
+                    addReelViewModel.getHomeUploadProgress().value == 100
+                ) {
+                    addReelViewModel.updateHomeUploadProgress(null)
+                }
+            }
         onClick()
 
         if (viewModel.isHomeDataLoaded && viewModel.postsCache.isNotEmpty()) {

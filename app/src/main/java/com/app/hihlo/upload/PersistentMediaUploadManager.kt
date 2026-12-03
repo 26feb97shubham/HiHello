@@ -1,0 +1,222 @@
+package com.app.hihlo.upload
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * Stages editor bitmaps/covers in durable app-private storage and schedules a serialized
+ * WorkManager job. Source MediaStore URIs are stored in WorkRequest input and copied into
+ * filesDir by the Worker before rendering or upload.
+ */
+object PersistentMediaUploadManager {
+
+    suspend fun enqueue(
+        context: Context,
+        uploadType: String,
+        assetType: String,
+        caption: String,
+        mediaFiles: List<File>,
+        thumbnailFile: File?,
+        postHeightSize: Int
+    ): UUID = withContext(Dispatchers.IO) {
+        require(mediaFiles.isNotEmpty()) { "No media selected for upload" }
+        val appContext = context.applicationContext
+        val jobId = UUID.randomUUID()
+        val jobDirectory = createJobDirectory(appContext, jobId)
+        try {
+            val stagedMedia = mediaFiles.mapIndexed { index, source ->
+                require(source.isFile && source.length() > 0L) { "Selected media file is missing" }
+                File(jobDirectory, "media_$index.${source.extension.ifBlank { "bin" }}").also { target ->
+                    source.copyTo(target, overwrite = true)
+                }
+            }
+            val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
+                File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
+                    source.copyTo(target, overwrite = true)
+                }
+            }
+            val input = baseInput(jobDirectory, uploadType, assetType, caption, postHeightSize)
+                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, stagedMedia.map { it.absolutePath }.toTypedArray())
+                .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
+                .build()
+            enqueueWork(appContext, jobId, input)
+        } catch (error: Exception) {
+            jobDirectory.deleteRecursively()
+            throw error
+        }
+    }
+
+    /**
+     * Schedules a compatible unedited video directly from its MediaStore URI.
+     * The Worker stages it into filesDir and skips rendering; compatible MP4/H.264/AAC
+     * is passed through unchanged by BackendMediaConverter.
+     */
+    suspend fun enqueueUneditedVideo(
+        context: Context,
+        sourceUri: Uri,
+        uploadType: String,
+        caption: String,
+        thumbnailFile: File?,
+        postHeightSize: Int
+    ): UUID = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val jobId = UUID.randomUUID()
+        val jobDirectory = createJobDirectory(appContext, jobId)
+        try {
+            val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
+                File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
+                    source.copyTo(target, overwrite = true)
+                }
+            }
+            val input = baseInput(jobDirectory, uploadType, "V", caption, postHeightSize)
+                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, emptyArray())
+                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_URIS, arrayOf(sourceUri.toString()))
+                .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
+                .build()
+            enqueueWork(appContext, jobId, input)
+        } catch (error: Exception) {
+            jobDirectory.deleteRecursively()
+            throw error
+        }
+    }
+
+    /**
+     * Persists the original source and editor snapshot. Media3 rendering then runs
+     * inside the WorkManager worker, not inside the editor Activity/process scope.
+     */
+    suspend fun enqueueRenderedVideo(
+        context: Context,
+        sourceUri: Uri,
+        uploadType: String,
+        caption: String,
+        overlayBitmap: Bitmap?,
+        thumbnailFile: File?,
+        outputWidth: Int,
+        outputHeight: Int,
+        scaleX: Float,
+        scaleY: Float,
+        rotationDegrees: Float,
+        translationX: Float,
+        translationY: Float,
+        sourceViewWidth: Int,
+        sourceViewHeight: Int,
+        colorMatrix: FloatArray?,
+        postHeightSize: Int,
+        customMusicUrl: String? = null,
+        trimStartMs: Long = 0L,
+        trimEndMs: Long = -1L
+    ): UUID = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val jobId = UUID.randomUUID()
+        val jobDirectory = createJobDirectory(appContext, jobId)
+        try {
+            val mime = appContext.contentResolver.getType(sourceUri)
+            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) } ?: "mp4"
+            val sourceFile = File(jobDirectory, "source.$extension")
+            val overlayFile = overlayBitmap?.takeUnless { it.isRecycled }?.let { bitmap ->
+                File(jobDirectory, "editor_overlay.png").also { file ->
+                    file.outputStream().use { stream ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                            "Unable to save video overlay"
+                        }
+                    }
+                }
+            }
+            overlayBitmap?.takeUnless { it.isRecycled }?.recycle()
+            val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
+                File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
+                    source.copyTo(target, overwrite = true)
+                }
+            }
+
+            val builder = baseInput(jobDirectory, uploadType, "V", caption, postHeightSize)
+                .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
+                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, emptyArray())
+                .putString(PersistentMediaUploadWorker.KEY_RENDER_SOURCE_PATH, sourceFile.absolutePath)
+                .putString(PersistentMediaUploadWorker.KEY_RENDER_SOURCE_URI, sourceUri.toString())
+                .putString(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_PATH, File(jobDirectory, "rendered.mp4").absolutePath)
+                .putString(PersistentMediaUploadWorker.KEY_RENDER_OVERLAY_PATH, overlayFile?.absolutePath)
+                .putInt(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_WIDTH, outputWidth)
+                .putInt(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_HEIGHT, outputHeight)
+                .putFloat(PersistentMediaUploadWorker.KEY_RENDER_SCALE_X, scaleX)
+                .putFloat(PersistentMediaUploadWorker.KEY_RENDER_SCALE_Y, scaleY)
+                .putFloat(PersistentMediaUploadWorker.KEY_RENDER_ROTATION, rotationDegrees)
+                .putFloat(PersistentMediaUploadWorker.KEY_RENDER_TRANSLATION_X, translationX)
+                .putFloat(PersistentMediaUploadWorker.KEY_RENDER_TRANSLATION_Y, translationY)
+                .putInt(PersistentMediaUploadWorker.KEY_RENDER_VIEW_WIDTH, sourceViewWidth)
+                .putInt(PersistentMediaUploadWorker.KEY_RENDER_VIEW_HEIGHT, sourceViewHeight)
+                .putString(PersistentMediaUploadWorker.KEY_RENDER_AUDIO_URL, customMusicUrl)
+                .putLong(PersistentMediaUploadWorker.KEY_RENDER_TRIM_START_MS, trimStartMs)
+                .putLong(PersistentMediaUploadWorker.KEY_RENDER_TRIM_END_MS, trimEndMs)
+            if (colorMatrix != null) builder.putFloatArray(PersistentMediaUploadWorker.KEY_RENDER_COLOR_MATRIX, colorMatrix)
+            enqueueWork(appContext, jobId, builder.build())
+        } catch (error: Exception) {
+            overlayBitmap?.takeUnless { it.isRecycled }?.recycle()
+            jobDirectory.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun createJobDirectory(context: Context, jobId: UUID): File {
+        val directory = File(context.filesDir, "media_upload_jobs/$jobId")
+        check(directory.mkdirs() || directory.isDirectory) {
+            "Unable to prepare persistent media upload"
+        }
+        return directory
+    }
+
+    private fun baseInput(
+        jobDirectory: File,
+        uploadType: String,
+        assetType: String,
+        caption: String,
+        postHeightSize: Int
+    ) = Data.Builder()
+        .putString(PersistentMediaUploadWorker.KEY_JOB_DIRECTORY, jobDirectory.absolutePath)
+        .putString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE, uploadType)
+        .putString(PersistentMediaUploadWorker.KEY_ASSET_TYPE, assetType)
+        .putString(PersistentMediaUploadWorker.KEY_CAPTION, caption)
+        .putInt(PersistentMediaUploadWorker.KEY_POST_HEIGHT, postHeightSize)
+
+    private fun enqueueWork(context: Context, jobId: UUID, input: Data): UUID {
+        val request = OneTimeWorkRequestBuilder<PersistentMediaUploadWorker>()
+            .setInputData(input)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .addTag(PersistentMediaUploadWorker.TAG_HOME_MEDIA_UPLOAD)
+            .addTag("media_upload_$jobId")
+            .build()
+
+        // Serialize Home uploads so one avatar percentage always refers to one job.
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "home_media_upload_queue",
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            request
+        )
+        return jobId
+    }
+
+    fun observeHomeUploads(context: Context) =
+        WorkManager.getInstance(context.applicationContext)
+            .getWorkInfosByTagLiveData(PersistentMediaUploadWorker.TAG_HOME_MEDIA_UPLOAD)
+}

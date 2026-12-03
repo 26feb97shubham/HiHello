@@ -45,6 +45,8 @@ import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 
+private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
+
 class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
     private var _binding: FilePickerForStatusBinding? = null
@@ -151,6 +153,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
             val headlineCaption =
                 result.data?.getStringExtra("headline_caption")
                     ?: ""
+
+            UserPreference.selectedVideoTrimStartMs =
+                result.data?.getLongExtra("trim_start_ms", 0L) ?: 0L
+            UserPreference.selectedVideoTrimEndMs =
+                result.data?.getLongExtra("trim_end_ms", -1L) ?: -1L
 
             val coverPath =
                 result.data?.getStringExtra("cover_path")
@@ -1194,7 +1201,14 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                         // Video
                         // -------------------------------------
 
+                        if (item.fileSize > MAX_VIDEO_BYTES) {
+                            Toast.makeText(requireContext(), "Video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+
                         UserPreference.selectedMediaToUpload = "post"
+                        UserPreference.selectedVideoTrimStartMs = 0L
+                        UserPreference.selectedVideoTrimEndMs = -1L
 
 //                        val intent = Intent(requireContext(), ImageVideoConverter::class.java).apply {
 //                                putExtra("uri", item.uri.toString())

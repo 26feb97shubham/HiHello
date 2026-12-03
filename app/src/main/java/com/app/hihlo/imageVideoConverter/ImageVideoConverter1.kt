@@ -2,11 +2,7 @@ package com.app.hihlo.imageVideoConverter
 
 import android.content.Intent
 import android.graphics.Color
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
-import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -26,10 +22,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.app.hihlo.R
 import com.app.hihlo.ui.test.ui.applyVerifyFlowSystemBarInsets
-import com.app.hihlo.utils.MediaUtils
-import androidx.core.content.FileProvider
-import java.io.File
-import java.nio.ByteBuffer
 
 class ImageVideoConverter1 : AppCompatActivity() {
 
@@ -51,7 +43,6 @@ class ImageVideoConverter1 : AppCompatActivity() {
 
     private val progressHandler = Handler(Looper.getMainLooper())
 
-    private var isProcessing = false
 
     private val progressRunnable = object : Runnable {
         override fun run() {
@@ -289,117 +280,19 @@ class ImageVideoConverter1 : AppCompatActivity() {
     }
 
     private fun onTrimNext() {
-
-        if (isProcessing) return
-
         trimStartMs = videoTrimmerView.getTrimStartMs()
         trimEndMs = videoTrimmerView.getTrimEndMs()
 
-        Log.d(
-            "ImageVideoConverter1",
-            "Trim selected: $trimStartMs - $trimEndMs"
-        )
-
         val sourceUri = originalVideoUri ?: return
-
-        val isActuallyTrimmed =
-            trimStartMs > 0L ||
-                    trimEndMs < originalVideoDurationMs
-
+        val isActuallyTrimmed = trimStartMs > 0L || trimEndMs < originalVideoDurationMs
         if (!isActuallyTrimmed) {
-
-            returnVideoResult(sourceUri)
-
-            return
+            trimStartMs = 0L
+            trimEndMs = -1L
         }
 
-        trimAndReturn(sourceUri)
-    }
-
-    private fun trimAndReturn(sourceUri: Uri) {
-
-        isProcessing = true
-
-        btnNextVideo.isEnabled = false
-
-        player?.pause()
-
-        Thread {
-
-            try {
-
-                val sourceFile = MediaUtils.uriToFile(
-                    sourceUri,
-                    this
-                )
-
-                val outputFile = File(
-                    cacheDir,
-                    "HiHlo_Post_Trim_${System.currentTimeMillis()}.mp4"
-                )
-
-                val success = trimVideoDirectly(
-                    sourceFile = sourceFile,
-                    outputFile = outputFile,
-                    startMs = trimStartMs,
-                    endMs = trimEndMs
-                )
-
-                runOnUiThread {
-
-                    if (
-                        success &&
-                        outputFile.exists() &&
-                        outputFile.length() > 0
-                    ) {
-
-                        val authority =
-                            "${packageName}.provider"
-
-                        val contentUri =
-                            FileProvider.getUriForFile(
-                                this,
-                                authority,
-                                outputFile
-                            )
-
-                        returnVideoResult(contentUri)
-
-                    } else {
-
-                        isProcessing = false
-                        btnNextVideo.isEnabled = true
-
-                        Toast.makeText(
-                            this,
-                            "Failed to trim video",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-
-            } catch (e: Exception) {
-
-                Log.e(
-                    "ImageVideoConverter1",
-                    "Trim failed",
-                    e
-                )
-
-                runOnUiThread {
-
-                    isProcessing = false
-                    btnNextVideo.isEnabled = true
-
-                    Toast.makeText(
-                        this,
-                        "Failed to trim video",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-
-        }.start()
+        // Return only the source URI and immutable trim range. The persistent
+        // WorkManager job performs the actual trim after Home is visible.
+        returnVideoResult(sourceUri)
     }
 
     private fun returnVideoResult(uri: Uri) {
@@ -415,6 +308,8 @@ class ImageVideoConverter1 : AppCompatActivity() {
                 "type",
                 "video"
             )
+            putExtra("trim_start_ms", trimStartMs)
+            putExtra("trim_end_ms", trimEndMs)
 
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -427,164 +322,6 @@ class ImageVideoConverter1 : AppCompatActivity() {
         )
 
         finish()
-    }
-
-    private fun trimVideoDirectly(
-        sourceFile: File,
-        outputFile: File,
-        startMs: Long,
-        endMs: Long
-    ): Boolean {
-
-        var extractor: MediaExtractor? = null
-        var muxer: MediaMuxer? = null
-
-        try {
-
-            extractor = MediaExtractor()
-
-            extractor.setDataSource(
-                sourceFile.absolutePath
-            )
-
-            val trackCount = extractor.trackCount
-
-            muxer = MediaMuxer(
-                outputFile.absolutePath,
-                MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
-            )
-
-            val indexMap = HashMap<Int, Int>()
-
-            for (i in 0 until trackCount) {
-
-                val format =
-                    extractor.getTrackFormat(i)
-
-                val mime =
-                    format.getString(
-                        MediaFormat.KEY_MIME
-                    ) ?: continue
-
-                if (
-                    mime.startsWith("video/") ||
-                    mime.startsWith("audio/")
-                ) {
-
-                    val muxerTrack =
-                        muxer.addTrack(format)
-
-                    indexMap[i] = muxerTrack
-                }
-            }
-
-            muxer.start()
-
-            val buffer =
-                ByteBuffer.allocate(1024 * 1024)
-
-            val bufferInfo =
-                MediaCodec.BufferInfo()
-
-            val startUs = startMs * 1000L
-            val endUs = endMs * 1000L
-
-            for (
-            (extractorTrack, muxerTrack)
-            in indexMap
-            ) {
-
-                extractor.selectTrack(
-                    extractorTrack
-                )
-
-                extractor.seekTo(
-                    startUs,
-                    MediaExtractor.SEEK_TO_CLOSEST_SYNC
-                )
-
-                var firstSampleUs = -1L
-
-                while (true) {
-
-                    bufferInfo.size =
-                        extractor.readSampleData(
-                            buffer,
-                            0
-                        )
-
-                    if (bufferInfo.size < 0) {
-                        break
-                    }
-
-                    val sampleTimeUs =
-                        extractor.sampleTime
-
-                    if (sampleTimeUs < startUs) {
-                        extractor.advance()
-                        continue
-                    }
-
-                    if (
-                        endUs > startUs &&
-                        sampleTimeUs > endUs
-                    ) {
-                        break
-                    }
-
-                    if (firstSampleUs == -1L) {
-                        firstSampleUs = sampleTimeUs
-                    }
-
-                    bufferInfo.presentationTimeUs =
-                        (
-                                sampleTimeUs - firstSampleUs
-                                ).coerceAtLeast(0L)
-
-                    bufferInfo.flags =
-                        try {
-                            extractor.sampleFlags
-                        } catch (_: Exception) {
-                            0
-                        }
-
-                    muxer.writeSampleData(
-                        muxerTrack,
-                        buffer,
-                        bufferInfo
-                    )
-
-                    extractor.advance()
-                }
-
-                extractor.unselectTrack(
-                    extractorTrack
-                )
-            }
-
-            muxer.stop()
-
-            return true
-
-        } catch (e: Exception) {
-
-            Log.e(
-                "ImageVideoConverter1",
-                "Direct trim failed",
-                e
-            )
-
-            return false
-
-        } finally {
-
-            extractor?.release()
-
-            try {
-                muxer?.release()
-            } catch (_: Exception) {
-            }
-        }
     }
 
     private fun getVideoDuration(
@@ -659,11 +396,6 @@ class ImageVideoConverter1 : AppCompatActivity() {
             object : OnBackPressedCallback(true) {
 
                 override fun handleOnBackPressed() {
-
-                    if (isProcessing) {
-                        return
-                    }
-
                     finish()
                 }
             }

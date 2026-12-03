@@ -1013,6 +1013,9 @@ class AddReelFragment : Fragment() {
         }
         val captionText = binding.caption.text?.toString().orEmpty()
         val mediaList = UserPreference.selectedMediaList.toList()
+        val selectedTrimStartMs = UserPreference.selectedVideoTrimStartMs
+        val selectedTrimEndMs = UserPreference.selectedVideoTrimEndMs
+        val hasSelectedTrim = selectedTrimStartMs > 0L || selectedTrimEndMs > 0L
         // The Home destination has already rendered before this method is called.
         // Preserve the editor Views until their lightweight render snapshot is captured;
         // all media encoding and network work remains in the process-scoped IO pipeline.
@@ -1136,7 +1139,8 @@ class AddReelFragment : Fragment() {
                             kotlin.math.abs(playerView.translationX) > 1f ||
                             kotlin.math.abs(playerView.translationY) > 1f
                     val hasOverlays = binding.overlayContainer.childCount > 0 ||
-                        activeColorFilter != null || hasTransformations
+                        activeColorFilter != null || hasTransformations ||
+                        !customMusicUrl.isNullOrBlank() || hasSelectedTrim
 
                     if (hasOverlays) {
                         // Plain videos need no editor re-rendering. Send the original URI
@@ -1199,7 +1203,10 @@ class AddReelFragment : Fragment() {
                                 sourceViewHeight = sourceViewHeight,
                                 colorMatrix = colorMatrixSnapshot,
                                 postHeightSize = cropRatioSnapshot,
-                                uploadType = uploadType
+                                uploadType = uploadType,
+                                customMusicUrl = customMusicUrl,
+                                trimStartMs = selectedTrimStartMs,
+                                trimEndMs = selectedTrimEndMs
                             )
                         }
                     } else {
@@ -1226,6 +1233,8 @@ class AddReelFragment : Fragment() {
             // Navigation already happened before any View/bitmap preparation.
             // This only schedules the process-scoped IO conversion/upload pipeline.
             uploadTask.invoke()
+            UserPreference.selectedVideoTrimStartMs = 0L
+            UserPreference.selectedVideoTrimEndMs = -1L
         } catch (error: Exception) {
             isUploadEnqueued = false
             binding.uploadButton.isEnabled = true
@@ -1297,7 +1306,8 @@ class AddReelFragment : Fragment() {
                 "reel" -> "reel"
                 "status", "story" -> "status"
                 else -> "post"
-            }
+            },
+            customMusicUrl = customMusicUrl
         )
 
         // Caller returns Home after this process-scoped render job is queued.
