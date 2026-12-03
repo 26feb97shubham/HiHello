@@ -205,7 +205,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 completedJobs.forEach { completed ->
                     markPersistentUploadHandled(completed.id)
                     RTVariable.IS_MEDIA_UPLOADED = true
-                    when (completed.inputData.getString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE)) {
+                    when (completed.outputData.getString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE)) {
                         "status" -> {
                             Toast.makeText(requireContext(), "Your Story Uploaded Successfully", Toast.LENGTH_SHORT).show()
                             viewModel5.hitStatusDataApi(

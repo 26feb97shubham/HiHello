@@ -235,7 +235,13 @@ class PersistentMediaUploadWorker(
             setProgress(workDataOf(KEY_PROGRESS to 100, KEY_STAGE to "completed"))
             thumbnail?.takeIf { it.parentFile != jobDirectory }?.delete()
             jobDirectory.deleteRecursively()
-            Result.success(workDataOf(KEY_PROGRESS to 100, KEY_STAGE to "completed"))
+            Result.success(
+    workDataOf(
+        KEY_PROGRESS to 100,
+        KEY_STAGE to "completed",
+        KEY_UPLOAD_TYPE to uploadType
+    )
+)
         } catch (cancelled: CancellationException) {
             // Retrofit's suspend adapter cancels the underlying OkHttp call when
             // WorkManager stops this worker. Keep staged files for a scheduler retry.
