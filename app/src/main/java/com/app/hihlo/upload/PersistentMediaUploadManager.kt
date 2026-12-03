@@ -19,9 +19,9 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Stages editor bitmaps/covers in durable app-private storage and schedules a serialized
- * WorkManager job. Source MediaStore URIs are stored in WorkRequest input and copied into
- * filesDir by the Worker before rendering or upload.
+ * Stages selected media, editor bitmaps and covers in durable app-private storage before
+ * scheduling a serialized WorkManager job. Workers consume only app-owned staged files, so
+ * upload recovery does not depend on temporary picker URI grants.
  */
 object PersistentMediaUploadManager {
 
@@ -62,9 +62,9 @@ object PersistentMediaUploadManager {
     }
 
     /**
-     * Schedules a compatible unedited video directly from its MediaStore URI.
-     * The Worker stages it into filesDir and skips rendering; compatible MP4/H.264/AAC
-     * is passed through unchanged by BackendMediaConverter.
+     * Stages a compatible unedited video from its MediaStore URI before scheduling.
+     * The Worker skips rendering; compatible MP4/H.264/AAC is passed through unchanged
+     * by BackendMediaConverter.
      */
     suspend fun enqueueUneditedVideo(
         context: Context,
