@@ -150,7 +150,10 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
         binding.uploadButton.setOnClickListener { beginBackgroundStoryUpload() }
     }
 
+    private var isStoryUploadStarting = false
+
     private fun beginBackgroundStoryUpload() {
+        if (isStoryUploadStarting) return
         val file = UserPreference.uploadStatusFile?.takeIf { it.exists() && it.isFile && it.length() > 0L }
         if (file == null) {
             android.widget.Toast.makeText(requireContext(), "Selected story media is missing", android.widget.Toast.LENGTH_SHORT).show()
@@ -161,6 +164,10 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
             android.widget.Toast.makeText(requireContext(), "Please login again to upload story", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+        isStoryUploadStarting = true
+        binding.btnDone.isEnabled = false
+        binding.uploadButton.isEnabled = false
+
         val token = "Bearer $authToken"
         val appContext = requireContext().applicationContext
         val assetType = if (MultipartUtils.isVideo(file)) "V" else "I"
@@ -175,8 +182,11 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
             putExtra("target_fragment", "home")
         }
         requireActivity().startActivity(homeIntent)
-        activity?.setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
-        activity?.finish()
+        // Skip the Activity transition animation; the Home task is already on top.
+        uploadActivity?.overridePendingTransition(0, 0)
+        uploadActivity?.setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
+        uploadActivity?.finish()
+        uploadActivity?.overridePendingTransition(0, 0)
 
         // Use the same process-scoped coroutine handoff as Post/Reel uploads.
         // It waits for Home's next display frame without a timing-based Handler delay.
