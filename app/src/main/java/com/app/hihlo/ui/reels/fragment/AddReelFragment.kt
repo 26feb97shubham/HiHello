@@ -57,6 +57,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.fragment.app.activityViewModels
 import com.app.hihlo.upload.UploaderFactory
+import com.app.hihlo.upload.MediaUploadLimits
 import androidx.media3.common.MediaItem
 import android.graphics.drawable.GradientDrawable
 import androidx.media3.common.Player
@@ -1029,6 +1030,21 @@ class AddReelFragment : Fragment() {
         val selectedTrimStartMs = UserPreference.selectedVideoTrimStartMs
         val selectedTrimEndMs = UserPreference.selectedVideoTrimEndMs
         val hasSelectedTrim = selectedTrimStartMs > 0L || selectedTrimEndMs > 0L
+        // Reject an overlong Story before navigating away when the editor player has
+        // duration metadata. The Worker repeats this check as the authoritative boundary.
+        if (uploadType == "status" && UserPreference.selectedMediaType == "V") {
+            val sourceDurationMs = binding.videoPlayerView.player?.duration
+                ?.takeIf { it > 0L } ?: -1L
+            val selectedEndMs = selectedTrimEndMs.takeIf { it > selectedTrimStartMs }
+                ?: sourceDurationMs
+            val selectedDurationMs = if (selectedEndMs > selectedTrimStartMs) {
+                selectedEndMs - selectedTrimStartMs
+            } else -1L
+            check(selectedDurationMs <= 0L ||
+                selectedDurationMs <= MediaUploadLimits.STORY_MAX_DURATION_MS) {
+                MediaUploadLimits.STORY_DURATION_ERROR
+            }
+        }
         // This method runs while the editor Views are still alive. It captures immutable
         // media/editor state only; the returned action performs the actual background handoff.
         var startBackgroundUpload: (() -> Unit)? = null
