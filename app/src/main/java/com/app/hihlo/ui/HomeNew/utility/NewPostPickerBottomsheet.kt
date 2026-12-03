@@ -539,7 +539,7 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
             return
         }
 
-        if (firstItem.fileSize > MAX_MEDIA_BYTES) {
+        if ((firstItem?.fileSize ?: Long.MAX_VALUE) > MAX_MEDIA_BYTES) {
             Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
             return
         }
