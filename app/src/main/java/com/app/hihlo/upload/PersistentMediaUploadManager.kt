@@ -78,14 +78,19 @@ object PersistentMediaUploadManager {
         val jobId = UUID.randomUUID()
         val jobDirectory = createJobDirectory(appContext, jobId)
         try {
+            val mime = appContext.contentResolver.getType(sourceUri)
+            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) } ?: "mp4"
+            val stagedVideo = File(jobDirectory, "media_0.$extension")
+            copyUriToFile(appContext, sourceUri, stagedVideo)
             val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
                 File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
                     source.copyTo(target, overwrite = true)
                 }
             }
             val input = baseInput(jobDirectory, uploadType, "V", caption, postHeightSize)
-                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, emptyArray())
-                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_URIS, arrayOf(sourceUri.toString()))
+                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, arrayOf(stagedVideo.absolutePath))
+                .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_URIS, emptyArray())
                 .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
                 .build()
             enqueueWork(appContext, jobId, input)
@@ -129,6 +134,10 @@ object PersistentMediaUploadManager {
             val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                 ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) } ?: "mp4"
             val sourceFile = File(jobDirectory, "source.$extension")
+            // Take ownership of the selected content immediately. A WorkManager job
+            // must not depend on a temporary picker URI grant surviving process death.
+            copyUriToFile(appContext, sourceUri, sourceFile)
+            File(jobDirectory, ".source_staged").writeText("complete")
             val overlayFile = overlayBitmap?.takeUnless { it.isRecycled }?.let { bitmap ->
                 File(jobDirectory, "editor_overlay.png").also { file ->
                     file.outputStream().use { stream ->
@@ -170,6 +179,22 @@ object PersistentMediaUploadManager {
             overlayBitmap?.takeUnless { it.isRecycled }?.recycle()
             jobDirectory.deleteRecursively()
             throw error
+        }
+    }
+
+    private fun copyUriToFile(context: Context, sourceUri: Uri, destination: File) {
+        destination.parentFile?.mkdirs()
+        val temporary = File(destination.parentFile, "${destination.name}.partial")
+        temporary.delete()
+        val input = context.contentResolver.openInputStream(sourceUri)
+            ?: error("Unable to read selected media")
+        input.use { stream ->
+            temporary.outputStream().use { output -> stream.copyTo(output) }
+        }
+        require(temporary.isFile && temporary.length() > 0L) { "Selected media is empty" }
+        if (!temporary.renameTo(destination)) {
+            temporary.copyTo(destination, overwrite = true)
+            temporary.delete()
         }
     }
 
