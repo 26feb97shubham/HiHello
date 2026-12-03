@@ -167,11 +167,14 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
         val captionText = binding.caption.getString()
         val uploadActivity = activity as? UploadStatusActivity
 
-        // Close the upload screen first so the user lands on Home before the
-        // background upload pipeline is even enqueued.
-        // Finish the media Activity directly so Story conversion never keeps its
-        // preview/editor screen in front of Home, even if the concrete Activity
-        // reference is not the expected UploadStatusActivity subclass.
+        // Explicitly bring the existing HomeActivity to the foreground. Finishing
+        // this Activity alone can reveal an intermediate picker/editor Activity when
+        // the Story flow was launched from a non-Home entry point.
+        val homeIntent = Intent(requireActivity(), com.app.hihlo.ui.home.activity.HomeActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("target_fragment", "home")
+        }
+        requireActivity().startActivity(homeIntent)
         activity?.setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
         activity?.finish()
 
