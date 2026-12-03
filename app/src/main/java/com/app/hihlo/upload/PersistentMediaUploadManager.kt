@@ -43,16 +43,14 @@ object PersistentMediaUploadManager {
         val jobId = UUID.randomUUID()
         val jobDirectory = createJobDirectory(appContext, jobId)
         try {
+            // Keep each file's original name (one sub-folder per item avoids clashes), so the
+            // multipart request matches the direct Profile upload exactly.
             val stagedMedia = mediaFiles.mapIndexed { index, source ->
                 require(source.isFile && source.length() > 0L) { "Selected media file is missing" }
-                File(jobDirectory, "media_$index.${source.extension.ifBlank { "bin" }}").also { target ->
-                    source.copyTo(target, overwrite = true)
-                }
+                stageKeepingName(source, File(jobDirectory, "media_$index"))
             }
             val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
-                File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
-                    source.copyTo(target, overwrite = true)
-                }
+                stageKeepingName(source, File(jobDirectory, "thumbnail"))
             }
             val input = baseInput(appContext, jobDirectory, uploadType, assetType, caption, postHeightSize)
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, stagedMedia.map { it.absolutePath }.toTypedArray())
@@ -86,12 +84,14 @@ object PersistentMediaUploadManager {
             val mime = appContext.contentResolver.getType(sourceUri)
             val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                 ?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,8}")) } ?: "mp4"
-            val stagedVideo = File(jobDirectory, "media_0.$extension")
+            // Same file name pattern as the direct Profile URI upload.
+            val stagedVideo = File(
+                File(jobDirectory, "media_0").apply { mkdirs() },
+                "HiHlo_uri_upload_${System.currentTimeMillis()}.$extension"
+            )
             copyUriToFile(appContext, sourceUri, stagedVideo)
             val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
-                File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
-                    source.copyTo(target, overwrite = true)
-                }
+                stageKeepingName(source, File(jobDirectory, "thumbnail"))
             }
             val input = baseInput(appContext, jobDirectory, uploadType, "V", caption, postHeightSize)
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, arrayOf(stagedVideo.absolutePath))
@@ -155,17 +155,20 @@ object PersistentMediaUploadManager {
             }
             overlayBitmap?.takeUnless { it.isRecycled }?.recycle()
             val stagedThumbnail = thumbnailFile?.takeIf { it.isFile && it.length() > 0L }?.let { source ->
-                File(jobDirectory, "thumbnail.${source.extension.ifBlank { "jpg" }}").also { target ->
-                    source.copyTo(target, overwrite = true)
-                }
+                stageKeepingName(source, File(jobDirectory, "thumbnail"))
             }
+            val safeUploadType = normalizeUploadType(uploadType)
+            val renderOutput = File(
+                File(jobDirectory, "rendered").apply { mkdirs() },
+                "HiHlo_${safeUploadType}_render_${System.currentTimeMillis()}.mp4"
+            )
 
             val builder = baseInput(appContext, jobDirectory, uploadType, "V", caption, postHeightSize)
                 .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, emptyArray())
                 .putString(PersistentMediaUploadWorker.KEY_RENDER_SOURCE_PATH, sourceFile.absolutePath)
                 .putString(PersistentMediaUploadWorker.KEY_RENDER_SOURCE_URI, sourceUri.toString())
-                .putString(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_PATH, File(jobDirectory, "rendered.mp4").absolutePath)
+                .putString(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_PATH, renderOutput.absolutePath)
                 .putString(PersistentMediaUploadWorker.KEY_RENDER_OVERLAY_PATH, overlayFile?.absolutePath)
                 .putInt(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_WIDTH, outputWidth)
                 .putInt(PersistentMediaUploadWorker.KEY_RENDER_OUTPUT_HEIGHT, outputHeight)
@@ -186,6 +189,24 @@ object PersistentMediaUploadManager {
             jobDirectory.deleteRecursively()
             throw error
         }
+    }
+
+    /** Copies [source] into [folder] under its own file name. */
+    private fun stageKeepingName(source: File, folder: File): File {
+        check(folder.mkdirs() || folder.isDirectory) { "Unable to prepare persistent media upload" }
+        val target = File(folder, source.name.ifBlank { "media.bin" })
+        source.copyTo(target, overwrite = true)
+        return target
+    }
+
+    /**
+     * Maps every caller value onto the three publish targets. Only an explicit "reel"
+     * may reach post-reels; anything else that is not a Story is a Post (add-post).
+     */
+    fun normalizeUploadType(uploadType: String?): String = when (uploadType?.trim()?.lowercase()) {
+        "reel" -> "reel"
+        "status", "story" -> "status"
+        else -> "post"
     }
 
     private fun copyUriToFile(context: Context, sourceUri: Uri, destination: File) {
@@ -228,7 +249,7 @@ object PersistentMediaUploadManager {
         )?.payload?.userId ?: PersistentMediaUploadWorker.NO_USER_ID
         return Data.Builder()
             .putString(PersistentMediaUploadWorker.KEY_JOB_DIRECTORY, jobDirectory.absolutePath)
-            .putString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE, uploadType)
+            .putString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE, normalizeUploadType(uploadType))
             .putString(PersistentMediaUploadWorker.KEY_ASSET_TYPE, assetType)
             .putString(PersistentMediaUploadWorker.KEY_CAPTION_PATH, captionFile.absolutePath)
             .putInt(PersistentMediaUploadWorker.KEY_POST_HEIGHT, postHeightSize)
