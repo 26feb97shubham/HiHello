@@ -39,8 +39,6 @@ import com.google.android.material.shape.MaterialShapeDrawable
 import com.app.hihlo.utils.RTVariable
 import com.google.android.material.shape.ShapeAppearanceModel
 
-private const val MAX_MEDIA_BYTES = 5L * 1024L * 1024L
-
 class FilePickerBottomsheet : BottomSheetDialogFragment() {
 
     private var _binding: FilePickerForStatusBinding? = null
@@ -454,10 +452,6 @@ class FilePickerBottomsheet : BottomSheetDialogFragment() {
 
             holder.itemView.setOnClickListener {
                 val isVideo = item.mediaType == "video"
-                if (item.fileSize > MAX_MEDIA_BYTES) {
-                    Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
                 com.app.hihlo.preferences.UserPreference.mediaUploadSource = "home"
                 com.app.hihlo.preferences.UserPreference.selectedMediaToUpload = "status"
                 com.app.hihlo.preferences.UserPreference.selectedVideoTrimStartMs = 0L

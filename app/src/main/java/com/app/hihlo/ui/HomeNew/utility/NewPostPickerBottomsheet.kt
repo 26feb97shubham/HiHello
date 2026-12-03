@@ -45,7 +45,6 @@ import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 
-private const val MAX_MEDIA_BYTES = 5L * 1024L * 1024L
 
 class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
@@ -539,10 +538,6 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
             return
         }
 
-        if ((firstItem?.fileSize ?: Long.MAX_VALUE) > MAX_MEDIA_BYTES) {
-            Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-            return
-        }
 
         isMultiSelectMode = true
 
@@ -1150,10 +1145,6 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
                     } else {
 
-                        if (item.fileSize > MAX_MEDIA_BYTES) {
-                            Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
-                        }
 
                         if (
                             selectedUris.size >=
@@ -1182,10 +1173,6 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
                 } else {
 
-                    if (item.fileSize > MAX_MEDIA_BYTES) {
-                        Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
 
                     // -----------------------------------------
                     // Single image

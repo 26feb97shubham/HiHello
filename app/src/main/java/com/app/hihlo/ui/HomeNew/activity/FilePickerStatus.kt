@@ -17,7 +17,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
 
 class FilePickerStatus : AppCompatActivity() {
 
@@ -285,10 +283,6 @@ class FilePickerStatus : AppCompatActivity() {
                 Log.d("MEDIA_DATA", "duration = ${item.duration}")
 
                 val isVideo = item.mediaType == "video"
-                if (isVideo && item.fileSize > MAX_VIDEO_BYTES) {
-                    Toast.makeText(this@FilePickerStatus, "Video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
 
                 com.app.hihlo.preferences.UserPreference.mediaUploadSource = "home"
                 com.app.hihlo.preferences.UserPreference.selectedVideoTrimStartMs = 0L
