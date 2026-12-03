@@ -55,7 +55,9 @@ Priorities, as in the brief:
 - **Current reel**: its pool player, full buffer window (2.5–10 s), starts after 0.5 s buffered.
 - **Next reel**: pool player prepared at once, capped at 2.5 s, first frame on its page.
 - **Previous reel**: pool player, plus everything already in the disk cache (10 s back buffer).
-- **Second upcoming reel**: first 1 MiB into the disk cache, only when scrolling stopped, on an unmetered validated network, Data Saver off, not a low-RAM phone.
+- **Reels +2 and +3**: only their first seconds go into the disk cache, when scrolling has stopped. Wi-Fi: +2 and +3, ~4 s or 1.5 MiB each. Mobile data: +2 only, ~2 s or 512 KiB. Data Saver, low-RAM phone or no validated network: nothing. HLS: the playlist, the variant the player will start on (from the shared bandwidth estimate), its init segment and first segments. MP4: the first bytes.
+- **Adaptive bitrate (HLS)**: process-wide bandwidth meter (Media3's per-network-type first guess, kept between visits), start at 70 % of the estimate, step up after 2.5 s (Media3 default 10 s), video limited to the screen size and 2.5 Mbps. Start after 0.5 s buffered, 1 s after a stall.
+- **Covers**: covers of the next 3 reels are preloaded with Glide at page size on every page change.
 - **Rapid scrolling**: prefetch cancelled when a drag starts; restarted only at rest. The pool re-targets with `setMediaSource`, which cancels the old loads. Max 3 ExoPlayers.
 
 ## 4. Files changed in this PR
@@ -63,12 +65,13 @@ Priorities, as in the brief:
 | File | Change |
 |---|---|
 | `utils/VideoCacheManager.kt` | Explicit `DefaultHttpDataSource.Factory` (8 s connect, 10 s read, cross-protocol redirects, user agent); cache size bounded by free space; debug cache-hit listener. Still one `SimpleCache` per process |
-| `utils/ReelPlayerPool.kt` | `recoverFailed()`; metrics hook; `cacheSpaceBytes()` |
-| `utils/ReelCachePrefetcher.kt` | Coroutines (`Dispatchers.IO`) instead of a thread executor; +2 only; network / device gating |
+| `utils/ReelPlayerPool.kt` | ABR tuning (`AdaptiveTrackSelection`, singleton bandwidth meter), 1 s rebuffer start, `recoverFailed()`, metrics hook, `cacheSpaceBytes()` |
+| `utils/ReelCachePrefetcher.kt` | Coroutines (`Dispatchers.IO`) instead of a thread executor; network-dependent budget for +2 / +3; HLS playlist + first-segment prefetch |
 | `utils/ReelPlaybackMetrics.kt` (new) | Debug-only `AnalyticsListener`: TTFF, rebuffers, bytes loaded vs from cache, disk cache size, first HTTP response per host (status, Accept-Ranges, Content-Range, Content-Length, Content-Type) |
 | `ui/reels/fragment/ReelsFragment.kt` | Error policy, network-callback recovery, `asset_url` fallback, prefetch on scroll idle, failed neighbour re-prepare, metrics, adapter cleanup in `onDestroyView` |
 | `ui/reels/adapter/ReelsAdapter.kt` | Real buffering spinner (500 ms delay), `releasePoolPlayers()` |
 | `docs/deep-testing-audit/evidence/check_reel_media_url.sh` (new) | Range / HLS / fast-start check for one URL |
+| `docs/deep-testing-audit/REELS_BACKEND_CDN.md` (new) | What the server / CDN needs to match Instagram (no backend change made) |
 
 Not touched: API models and contracts, upload code (S3, Bunny, multipart), auth, Story viewer code. Home and Stories share `VideoCacheManager`, so they get the same HTTP settings (redirects, timeouts) and cache-size bound; nothing else changes for them.
 
@@ -122,7 +125,8 @@ Numbers to record (from `ReelMetrics` and Android Studio profilers): time to fir
 ## 9. Remaining limitations
 
 - Nothing compiled, tested or measured; Range support unverified (see top).
-- HLS reels beyond ±1 are not prefetched (needs playlist parsing).
+- HLS prefetch skips encrypted segments (AES key flow left to the player) and separate audio renditions (muxed audio is cached).
+- Server side (HLS ladder, 2 s segments, fast-start MP4, edge caching) is described in [REELS_BACKEND_CDN.md](REELS_BACKEND_CDN.md) and not done.
 - Cache-hit ratio in `ReelMetrics` is approximate (cache reads are counted for all video players, loads only for Reels).
 - `RTVariable` polling loops and per-call login JSON parsing (HH-020, HH-032) remain.
 - Moov-at-end uploads need the backend step in section 7.

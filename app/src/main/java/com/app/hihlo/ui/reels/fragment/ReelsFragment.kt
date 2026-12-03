@@ -997,7 +997,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     }
                 }
 
-                // Pool already keeps current+1 / current-1 prepared. The second upcoming reel is
+                preloadCovers(position)
+                // Pool already keeps current+1 / current-1 prepared. Reels +2 / +3 are
                 // warmed in onPageScrollStateChanged(IDLE), so fast flings start no downloads.
                 if (binding.viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
                     prefetchBeyondPool(position)
@@ -1356,12 +1357,37 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     }
 
     /**
-     * Warm the disk cache for the second upcoming reel (the pool already covers current + 1).
-     * Called only when scrolling has stopped; ReelCachePrefetcher also checks network / device.
+     * Cache the first seconds of reels +2 and +3 (the pool already covers +1). Called only when
+     * scrolling has stopped; ReelCachePrefetcher decides how many / how much from the network
+     * (Wi-Fi: 2 reels, ~4 s each; mobile: 1 reel, ~2 s; Data Saver / low RAM: none).
      */
     private fun prefetchBeyondPool(position: Int) {
-        val urls = listOfNotNull(reelVideoUrl(position + 2))
+        val urls = listOfNotNull(reelVideoUrl(position + 2), reelVideoUrl(position + 3))
         com.app.hihlo.utils.ReelCachePrefetcher.prefetch(requireContext(), urls)
+    }
+
+    /**
+     * Instagram shows the cover of the next reels instantly. Warm Glide's caches for the covers
+     * of the next 3 reels at the page size, with the same options ReelViewHolder.showThumbnail
+     * uses, so the cover is decoded from cache instead of downloaded when the page appears.
+     * Covers are small, so this runs on every page change (also during fast flings).
+     */
+    private fun preloadCovers(position: Int) {
+        val ctx = context ?: return
+        val w = binding.viewPager.width
+        val h = binding.viewPager.height
+        if (w <= 0 || h <= 0) return
+        for (i in (position + 1)..(position + 3)) {
+            val reel = currentReelsList.getOrNull(i) ?: continue
+            if (reel.assetType.equals("I", ignoreCase = true) || reel.assetType.equals("image", ignoreCase = true)) continue
+            val thumb = reel.thumbnail?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            Glide.with(ctx)
+                .load(thumb)
+                .diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
+                .dontAnimate()
+                .centerCrop()
+                .preload(w, h)
+        }
     }
 
     /**
