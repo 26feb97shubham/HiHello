@@ -152,9 +152,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         binding.swipeRefresh.finishRefresh()
 
         setObserver()
-        addReelViewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
-            storiesHeaderAdapter.updateUploadProgress(progress)
-        }
+        // Home must not show a converting/upload progress ring on the Story avatar.
+        // Upload work continues in the process-scoped ViewModel without a blocking UI indicator.
         onClick()
 
         if (viewModel.isHomeDataLoaded && viewModel.postsCache.isNotEmpty()) {
