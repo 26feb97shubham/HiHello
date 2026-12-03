@@ -184,7 +184,11 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                         PersistentMediaUploadWorker.KEY_PROGRESS,
                         if (active.state == WorkInfo.State.RUNNING) 1 else 0
                     )
+                    val stage = active.progress.getString(PersistentMediaUploadWorker.KEY_STAGE)
+                    storiesHeaderAdapter.updateUploadStage(stage)
                     addReelViewModel.updateHomeUploadProgress(progress)
+                } else {
+                    storiesHeaderAdapter.updateUploadStage(null)
                 }
 
                 // Process completed jobs even when the next upload is already queued.
