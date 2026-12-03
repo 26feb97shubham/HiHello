@@ -357,10 +357,18 @@ class SignUpToHomeViewModel : BaseViewModel() {
                         socialLoginRequest = socialLoginRequest
                     )
                 }
-                showLoading(false)
                 loginResponse.postValue(LiveDataEvent(response))
             } catch (e: Exception) {
-                onError(e)
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.e(TAG, "Google social-login API request failed", e)
+                loginResponse.postValue(
+                    LiveDataEvent(
+                        LoginResponse(
+                            error = true,
+                            message = e.localizedMessage ?: "Unable to complete Google login. Please try again."
+                        )
+                    )
+                )
             } finally {
                 showLoading(false)
             }
