@@ -162,18 +162,29 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
             return
         }
         val token = "Bearer $authToken"
-        viewModel.enqueueBackgroundUpload(
-            context = requireContext().applicationContext,
-            token = token,
-            uploadType = "status",
-            assetType = if (MultipartUtils.isVideo(file)) "V" else "I",
-            caption = binding.caption.getString(),
-            mediaFiles = listOf(file)
-        )
-        // Return to Home immediately; the process-scoped upload continues in background.
-        (activity as? UploadStatusActivity)?.apply {
+        val appContext = requireContext().applicationContext
+        val assetType = if (MultipartUtils.isVideo(file)) "V" else "I"
+        val captionText = binding.caption.getString()
+        val uploadActivity = activity as? UploadStatusActivity
+
+        // Close the upload screen first so the user lands on Home before the
+        // background upload pipeline is even enqueued.
+        uploadActivity?.apply {
             setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
             finish()
+        }
+
+        // Use the same process-scoped coroutine handoff as Post/Reel uploads.
+        // It waits for Home's next display frame without a timing-based Handler delay.
+        viewModel.enqueueAfterHomeFrame {
+            viewModel.enqueueBackgroundUpload(
+                context = appContext,
+                token = token,
+                uploadType = "status",
+                assetType = assetType,
+                caption = captionText,
+                mediaFiles = listOf(file)
+            )
         }
     }
 }

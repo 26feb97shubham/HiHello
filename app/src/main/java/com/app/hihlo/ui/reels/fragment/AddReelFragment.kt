@@ -961,6 +961,7 @@ class AddReelFragment : Fragment() {
         if (isUploadEnqueued) return
 
         val appContext = requireContext().applicationContext
+        val homeActivity = activity as? HomeActivity
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
             requireContext(), LOGIN_DATA
         )?.payload?.authToken.orEmpty()
@@ -973,34 +974,44 @@ class AddReelFragment : Fragment() {
         val mediaList = UserPreference.selectedMediaList.toList()
         val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
 
+        // Build a no-View upload task first. Only lightweight editor snapshots are
+        // captured here; conversion, rendering, file copying and network work start
+        // after Home has been restored and had a chance to draw its first frame.
+        var startBackgroundUpload: (() -> Unit)? = null
+
         try {
-            check(token != "Bearer " && token.isNotBlank()) { "Your session has expired. Please log in again." }
+            check(token != "Bearer " && token.isNotBlank()) {
+                "Your session has expired. Please log in again."
+            }
             isUploadEnqueued = true
 
             when {
                 mediaList.size > 1 -> {
                     val preparedFiles = preparedMultiPhotoFiles.toList()
-                    check(preparedFiles.size == mediaList.size && preparedFiles.all { it.exists() && it.length() > 0L }) {
+                    check(preparedFiles.size == mediaList.size &&
+                        preparedFiles.all { it.exists() && it.length() > 0L }) {
                         "Images are still being prepared. Please try again."
                     }
-                    viewModel.updateHomeUploadProgress(0)
-                    viewModel.enqueueBackgroundUpload(
-                        context = appContext,
-                        token = token,
-                        uploadType = uploadType,
-                        assetType = MultipartUtils.resolveAssetType(preparedFiles),
-                        caption = captionText,
-                        mediaFiles = preparedFiles,
-                        thumbnailFile = null,
-                        postHeightSize = UserPreference.selectedCropRatio
-                    )
+                    startBackgroundUpload = {
+                        viewModel.updateHomeUploadProgress(0)
+                        viewModel.enqueueBackgroundUpload(
+                            context = appContext,
+                            token = token,
+                            uploadType = uploadType,
+                            assetType = MultipartUtils.resolveAssetType(preparedFiles),
+                            caption = captionText,
+                            mediaFiles = preparedFiles,
+                            thumbnailFile = null,
+                            postHeightSize = UserPreference.selectedCropRatio
+                        )
+                    }
                 }
 
                 UserPreference.selectedMediaType == "I" -> {
                     val imageView = binding.selectedImageView
                     if (imageView.width > 0 && imageView.height > 0) {
-                        // View snapshots are captured before navigation; composition
-                        // and JPEG encoding happen on the process-scoped IO worker.
+                        // Capture the exact editor composition before its Views are
+                        // destroyed; bitmap composition and encoding remain background work.
                         val sourceBitmap = imageView.getCroppedBitmap()
                         val overlayView = binding.overlayContainer
                         val overlayBitmap = if (
@@ -1019,29 +1030,37 @@ class AddReelFragment : Fragment() {
                                 overlayView.draw(canvas)
                             }
                         } else null
+                        val colorMatrixSnapshot = activeColorMatrix?.copyOf()
+                        val cropRatioSnapshot = UserPreference.selectedCropRatio
 
-                        viewModel.enqueueBackgroundImageUpload(
-                            context = appContext,
-                            token = token,
-                            uploadType = uploadType,
-                            caption = captionText,
-                            sourceBitmap = sourceBitmap,
-                            overlayBitmap = overlayBitmap,
-                            colorMatrix = activeColorMatrix?.copyOf(),
-                            postHeightSize = UserPreference.selectedCropRatio
-                        )
+                        startBackgroundUpload = {
+                            viewModel.enqueueBackgroundImageUpload(
+                                context = appContext,
+                                token = token,
+                                uploadType = uploadType,
+                                caption = captionText,
+                                sourceBitmap = sourceBitmap,
+                                overlayBitmap = overlayBitmap,
+                                colorMatrix = colorMatrixSnapshot,
+                                postHeightSize = cropRatioSnapshot
+                            )
+                        }
                     } else {
-                        // If the editor has not completed layout yet, preserve the
-                        // original media instead of generating an empty bitmap.
-                        viewModel.enqueueBackgroundUriUpload(
-                            context = appContext,
-                            sourceUri = UserPreference.seletedUri,
-                            token = token,
-                            uploadType = uploadType,
-                            assetType = "I",
-                            caption = captionText,
-                            postHeightSize = UserPreference.selectedCropRatio
-                        )
+                        // URI copying and image normalization are performed by the
+                        // ViewModel worker, not on the Home navigation thread.
+                        val sourceUri = UserPreference.seletedUri
+                        val cropRatioSnapshot = UserPreference.selectedCropRatio
+                        startBackgroundUpload = {
+                            viewModel.enqueueBackgroundUriUpload(
+                                context = appContext,
+                                sourceUri = sourceUri,
+                                token = token,
+                                uploadType = uploadType,
+                                assetType = "I",
+                                caption = captionText,
+                                postHeightSize = cropRatioSnapshot
+                            )
+                        }
                     }
                 }
 
@@ -1057,25 +1076,98 @@ class AddReelFragment : Fragment() {
                         activeColorFilter != null || hasTransformations
 
                     if (uploadType == "post" || hasOverlays) {
-                        // Video render captures its view state now; Media3 rendering
-                        // and upload continue independently after this Fragment closes.
-                        renderVideoWithOverlaysAndUpload(sourceUri)
+                        // Snapshot overlay and player transforms while the editor
+                        // still exists; the expensive Media3 render is deferred until Home.
+                        val ratio = when (selectedRatioIndex) {
+                            2 -> 4f / 5f
+                            3 -> 3f / 4f
+                            4 -> 4f / 3f
+                            else -> 1f
+                        }
+                        val outputWidth = 1080
+                        val outputHeight = ((outputWidth / ratio).toInt() / 2) * 2
+                        val overlayBitmap = if (
+                            binding.overlayContainer.width > 0 &&
+                            binding.overlayContainer.height > 0 &&
+                            binding.overlayContainer.childCount > 0
+                        ) {
+                            Bitmap.createBitmap(
+                                outputWidth, outputHeight, Bitmap.Config.ARGB_8888
+                            ).also { bitmap ->
+                                val canvas = Canvas(bitmap)
+                                canvas.scale(
+                                    outputWidth.toFloat() / binding.overlayContainer.width,
+                                    outputHeight.toFloat() / binding.overlayContainer.height
+                                )
+                                binding.overlayContainer.draw(canvas)
+                            }
+                        } else null
+                        val scaleX = playerView.scaleX
+                        val scaleY = playerView.scaleY
+                        val rotationDegrees = playerView.rotation
+                        val translationX = playerView.translationX
+                        val translationY = playerView.translationY
+                        val sourceViewWidth = playerView.width
+                        val sourceViewHeight = playerView.height
+                        val colorMatrixSnapshot = activeColorMatrix?.copyOf()
+                        val cropRatioSnapshot = UserPreference.selectedCropRatio
+
+                        playerView.player?.pause()
+                        videoPlayer?.pause()
+                        isBackgroundPostVideoUpload = true
+
+                        startBackgroundUpload = {
+                            viewModel.enqueueBackgroundVideoPost(
+                                context = appContext,
+                                sourceUri = sourceUri,
+                                token = token,
+                                caption = captionText,
+                                overlayBitmap = overlayBitmap,
+                                outputWidth = outputWidth,
+                                outputHeight = outputHeight,
+                                scaleX = scaleX,
+                                scaleY = scaleY,
+                                rotationDegrees = rotationDegrees,
+                                translationX = translationX,
+                                translationY = translationY,
+                                sourceViewWidth = sourceViewWidth,
+                                sourceViewHeight = sourceViewHeight,
+                                colorMatrix = colorMatrixSnapshot,
+                                postHeightSize = cropRatioSnapshot,
+                                uploadType = uploadType
+                            )
+                        }
                     } else {
-                        viewModel.enqueueBackgroundUriUpload(
-                            context = appContext,
-                            sourceUri = sourceUri,
-                            token = token,
-                            uploadType = uploadType,
-                            assetType = "V",
-                            caption = captionText,
-                            postHeightSize = UserPreference.selectedCropRatio
-                        )
+                        val cropRatioSnapshot = UserPreference.selectedCropRatio
+                        startBackgroundUpload = {
+                            viewModel.enqueueBackgroundUriUpload(
+                                context = appContext,
+                                sourceUri = sourceUri,
+                                token = token,
+                                uploadType = uploadType,
+                                assetType = "V",
+                                caption = captionText,
+                                postHeightSize = cropRatioSnapshot
+                            )
+                        }
                     }
                 }
             }
 
-            if (shouldReturnHome) {
-                (activity as? HomeActivity)?.popBackToHome()
+            val uploadTask = checkNotNull(startBackgroundUpload) {
+                "Unable to prepare the selected media for upload."
+            }
+
+            if (shouldReturnHome && homeActivity != null) {
+                // Navigate first. The first-frame callback starts the process-scoped
+                // task only after Home is back on screen; it holds no Fragment Views.
+                homeActivity.popBackToHome()
+                // Reuse the process-scoped coroutine handoff so editor teardown cannot
+                // cancel the enqueue action and Home gets its next display frame first.
+                viewModel.enqueueAfterHomeFrame(uploadTask)
+            } else {
+                // Profile-origin uploads stay on Profile and use the existing flow.
+                uploadTask.invoke()
             }
         } catch (error: Exception) {
             isUploadEnqueued = false
@@ -1086,7 +1178,7 @@ class AddReelFragment : Fragment() {
                 error.localizedMessage ?: "Unable to start upload. Please try again.",
                 Toast.LENGTH_LONG
             ).show()
-            Log.e("AddReelFragment", "Unable to enqueue selected media", error)
+            Log.e("AddReelFragment", "Unable to prepare background upload", error)
         }
     }
 
