@@ -5,8 +5,6 @@ import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.view.View
 import androidx.fragment.app.activityViewModels
@@ -176,9 +174,9 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
             finish()
         }
 
-        // A short main-loop handoff lets the previous Home Activity resume and
-        // draw before URI normalization, storage transfer and the Story API begin.
-        Handler(Looper.getMainLooper()).postDelayed({
+        // Use the same process-scoped coroutine handoff as Post/Reel uploads.
+        // It waits for Home's next display frame without a timing-based Handler delay.
+        viewModel.enqueueAfterHomeFrame {
             viewModel.enqueueBackgroundUpload(
                 context = appContext,
                 token = token,
@@ -187,6 +185,6 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
                 caption = captionText,
                 mediaFiles = listOf(file)
             )
-        }, 50L)
+        }
     }
 }
