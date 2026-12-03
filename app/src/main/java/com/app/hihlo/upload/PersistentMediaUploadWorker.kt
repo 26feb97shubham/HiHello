@@ -32,6 +32,8 @@ import com.app.hihlo.utils.MediaUtils
 import com.app.hihlo.utils.MultipartUtils
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import java.io.IOException
+import retrofit2.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -230,11 +232,9 @@ class PersistentMediaUploadWorker(
             }
 
             if (!successful) {
-                if (runAttemptCount < 3) {
-                    setProgress(workDataOf(KEY_PROGRESS to 1, KEY_STAGE to "retrying"))
-                    return Result.retry()
-                }
-                return permanentFailure(jobDirectory, "The server could not publish this media")
+                // A completed HTTP request with an application-level rejection is not
+                // a transport failure. Retrying it can create duplicate publish attempts.
+                return permanentFailure(jobDirectory, "The server rejected this media")
             }
 
             setProgress(workDataOf(KEY_PROGRESS to 100, KEY_STAGE to "completed"))
@@ -242,16 +242,35 @@ class PersistentMediaUploadWorker(
             jobDirectory.deleteRecursively()
             Result.success(workDataOf(KEY_PROGRESS to 100, KEY_STAGE to "completed"))
         } catch (cancelled: CancellationException) {
+            // Retrofit's suspend adapter cancels the underlying OkHttp call when
+            // WorkManager stops this worker. Keep staged files for a scheduler retry.
             throw cancelled
         } catch (error: IllegalArgumentException) {
             permanentFailure(jobDirectory, error.localizedMessage ?: "Media validation failed")
-        } catch (error: Exception) {
-            if (runAttemptCount < 3) {
+        } catch (error: HttpException) {
+            // Retry only transient HTTP statuses. Authentication, validation and other
+            // client errors will not become successful by repeating the same multipart.
+            if (error.code() in RETRYABLE_HTTP_CODES && runAttemptCount < MAX_RETRY_COUNT) {
                 setProgress(workDataOf(KEY_PROGRESS to 1, KEY_STAGE to "retrying"))
                 Result.retry()
             } else {
-                permanentFailure(jobDirectory, error.localizedMessage ?: "Media upload failed")
+                val message = when (error.code()) {
+                    401, 403 -> "Your session has expired. Please sign in again."
+                    413 -> "The selected media is too large."
+                    else -> "Media upload failed (HTTP ${error.code()})"
+                }
+                permanentFailure(jobDirectory, message)
             }
+        } catch (error: IOException) {
+            if (runAttemptCount < MAX_RETRY_COUNT) {
+                setProgress(workDataOf(KEY_PROGRESS to 1, KEY_STAGE to "retrying"))
+                Result.retry()
+            } else {
+                permanentFailure(jobDirectory, error.localizedMessage ?: "Network upload failed")
+            }
+        } catch (error: Exception) {
+            // Unknown application/runtime failures are not assumed to be transient.
+            permanentFailure(jobDirectory, error.localizedMessage ?: "Media upload failed")
         }
     }
 
@@ -451,6 +470,8 @@ class PersistentMediaUploadWorker(
         private const val UPLOAD_NOTIFICATION_ID = 7402
         private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
         private const val STORY_MAX_DURATION_MS = 30_000L
+        private const val MAX_RETRY_COUNT = 3
+        private val RETRYABLE_HTTP_CODES = setOf(408, 425, 429, 500, 502, 503, 504)
         const val KEY_JOB_DIRECTORY = "job_directory"
         const val KEY_MEDIA_PATHS = "media_paths"
         const val KEY_MEDIA_URIS = "media_uris"
