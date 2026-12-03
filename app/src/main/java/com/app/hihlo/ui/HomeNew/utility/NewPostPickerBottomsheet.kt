@@ -45,6 +45,8 @@ import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 
+private const val MAX_MEDIA_BYTES = 5L * 1024L * 1024L
+
 class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
     private var _binding: FilePickerForStatusBinding? = null
@@ -151,6 +153,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
             val headlineCaption =
                 result.data?.getStringExtra("headline_caption")
                     ?: ""
+
+            UserPreference.selectedVideoTrimStartMs =
+                result.data?.getLongExtra("trim_start_ms", 0L) ?: 0L
+            UserPreference.selectedVideoTrimEndMs =
+                result.data?.getLongExtra("trim_end_ms", -1L) ?: -1L
 
             val coverPath =
                 result.data?.getStringExtra("cover_path")
@@ -529,6 +536,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                 Toast.LENGTH_SHORT
             ).show()
 
+            return
+        }
+
+        if ((firstItem?.fileSize ?: Long.MAX_VALUE) > MAX_MEDIA_BYTES) {
+            Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1138,6 +1150,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
 
                     } else {
 
+                        if (item.fileSize > MAX_MEDIA_BYTES) {
+                            Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+
                         if (
                             selectedUris.size >=
                             MAX_SELECTION
@@ -1164,6 +1181,11 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                     updateThumbnailStrip()
 
                 } else {
+
+                    if (item.fileSize > MAX_MEDIA_BYTES) {
+                        Toast.makeText(requireContext(), "Each photo or video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
 
                     // -----------------------------------------
                     // Single image
@@ -1195,6 +1217,8 @@ class NewPostPickerBottomsheet : BottomSheetDialogFragment() {
                         // -------------------------------------
 
                         UserPreference.selectedMediaToUpload = "post"
+                        UserPreference.selectedVideoTrimStartMs = 0L
+                        UserPreference.selectedVideoTrimEndMs = -1L
 
 //                        val intent = Intent(requireContext(), ImageVideoConverter::class.java).apply {
 //                                putExtra("uri", item.uri.toString())

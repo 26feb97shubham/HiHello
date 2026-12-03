@@ -30,6 +30,8 @@ object UserPreference {
     var CALL_ID = "CALL_ID"
 
     var mediaUploadSource: String = ""
+    var selectedVideoTrimStartMs: Long = 0L
+    var selectedVideoTrimEndMs: Long = -1L
 
 
 

@@ -172,6 +172,9 @@ testImplementation(libs.junit)
     //Viewmodel LiveData
     implementation(libs.bundles.lifecycle.all)
 
+    // Persistent media jobs survive Activity recreation and process death.
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
+
     //Permission
     implementation(libs.android.permission)
 

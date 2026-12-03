@@ -1,5 +1,6 @@
 package com.app.hihlo.ui.HomeNew.activity
 
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentUris
@@ -16,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val MAX_VIDEO_BYTES = 5L * 1024L * 1024L
+
 class FilePickerStatus : AppCompatActivity() {
 
     private lateinit var binding: FilePickerForStatusBinding
@@ -42,6 +46,11 @@ class FilePickerStatus : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
+            if (result.data?.getBooleanExtra("persistent_upload_enqueued", false) == true) {
+                setResult(RESULT_OK, Intent().putExtra("persistent_upload_enqueued", true))
+                finish()
+                return@registerForActivityResult
+            }
             val returnedUri = result.data?.getStringExtra("uri") ?: ""
             val returnedType = result.data?.getStringExtra("type") ?: ""
             // Now use the values as needed. For example, you can log them:
@@ -276,7 +285,14 @@ class FilePickerStatus : AppCompatActivity() {
                 Log.d("MEDIA_DATA", "duration = ${item.duration}")
 
                 val isVideo = item.mediaType == "video"
+                if (isVideo && item.fileSize > MAX_VIDEO_BYTES) {
+                    Toast.makeText(this@FilePickerStatus, "Video must be 5 MB or smaller", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
 
+                com.app.hihlo.preferences.UserPreference.mediaUploadSource = "home"
+                com.app.hihlo.preferences.UserPreference.selectedVideoTrimStartMs = 0L
+                com.app.hihlo.preferences.UserPreference.selectedVideoTrimEndMs = -1L
                 val intent = Intent(holder.itemView.context, ImageVideoConverter::class.java).apply {
                     putExtra("uri", item.uri.toString())
                     putExtra("isVideo", isVideo)

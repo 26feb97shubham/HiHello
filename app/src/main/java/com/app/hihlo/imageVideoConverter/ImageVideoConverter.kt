@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
 import androidx.cardview.widget.CardView
 import com.app.hihlo.utils.MediaUtils
+import com.app.hihlo.upload.PersistentMediaUploadManager
 import com.app.hihlo.utils.HomeUploadProgressStore
 import com.app.hihlo.utils.RTVariable
 import androidx.appcompat.app.AppCompatActivity
@@ -71,7 +72,9 @@ import androidx.core.graphics.toColorInt
 import com.app.hihlo.utils.getString
 import com.app.hihlo.utils.logD
 import androidx.core.graphics.drawable.toDrawable
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.lifecycleScope
@@ -90,9 +93,14 @@ import java.io.IOException
 import android.graphics.drawable.GradientDrawable
 import androidx.palette.graphics.Palette
 
+private object PersistentVideoEnqueueScope {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+}
+
 class ImageVideoConverter : AppCompatActivity() {
     private var customMusicUrl: String? = null
     private var customMusicLocalFile: java.io.File? = null
+    private var activeVideoColorMatrix: FloatArray? = null
 
 
     // Views
@@ -1262,7 +1270,11 @@ class ImageVideoConverter : AppCompatActivity() {
             rotationTooltip.visibility = View.GONE
             rotationClose.visibility = View.GONE
             if (isVideoMedia) {
-                if (!isRecording && !recordingTriggered) startRecordingWithTrimRange()
+                if (com.app.hihlo.preferences.UserPreference.mediaUploadSource != "profile") {
+                    enqueuePersistentVideoUpload()
+                } else if (!isRecording && !recordingTriggered) {
+                    startRecordingWithTrimRange()
+                }
             } else {
                 saveFinalImage()
             }
@@ -1303,6 +1315,7 @@ class ImageVideoConverter : AppCompatActivity() {
 
         val adapter = FilterAdapter(filters) { filter ->
             val mainImage = overlayContainer.findViewWithTag<ImageView>("main_image")
+            activeVideoColorMatrix = filter.colorMatrix?.getArray()?.copyOf()
             val colorFilter = if (filter.colorMatrix != null) android.graphics.ColorMatrixColorFilter(filter.colorMatrix) else null
             
             mainImage?.colorFilter = colorFilter
@@ -1923,7 +1936,11 @@ class ImageVideoConverter : AppCompatActivity() {
             hideKeyboard(etCaption)
 
             if (isVideoMedia) {
-                onNextFromCropAndEdit()
+                if (com.app.hihlo.preferences.UserPreference.mediaUploadSource != "profile") {
+                    enqueuePersistentVideoUpload()
+                } else {
+                    onNextFromCropAndEdit()
+                }
             } else {
                 saveFinalImage()
             }
@@ -2757,6 +2774,164 @@ class ImageVideoConverter : AppCompatActivity() {
                 tvShare.text = "Share"
                 tvShare.isEnabled = true
                 Toast.makeText(this@ImageVideoConverter, "Failed to save image", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /**
+     * Home video uploads hand an immutable edit snapshot to WorkManager. The editor
+     * does not transcode or mux anything; Media3 renders trim, crop/zoom, filters,
+     * text/stickers and selected music after the Activity has returned to Home.
+     */
+    private fun enqueuePersistentVideoUpload() {
+        if (recordingTriggered) return
+        val source = originalVideoUri ?: run {
+            captionDialog?.findViewById<AppCompatButton>(R.id.btnUpload)?.isEnabled = true
+            Toast.makeText(this, "Selected video is unavailable", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sourceDuration = originalVideoDurationMs.takeIf { it > 0L } ?: getVideoDuration(source.toString())
+        val startMs = trimStartMs.coerceAtLeast(0L)
+        val endMs = trimEndMs.takeIf { it > startMs && it != Long.MAX_VALUE } ?: -1L
+        val finalDuration = if (endMs > startMs) endMs - startMs else sourceDuration - startMs
+        if (com.app.hihlo.preferences.UserPreference.selectedMediaToUpload in listOf("status", "story") &&
+            finalDuration > 30_000L
+        ) {
+            captionDialog?.findViewById<AppCompatButton>(R.id.btnUpload)?.isEnabled = true
+            Toast.makeText(this, "Story videos can be up to 30 seconds", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val insetPx = (16f * resources.displayMetrics.density).toInt()
+        val sourceWidth = mediaContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val sourceHeight = mediaContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val cropWidth = (sourceWidth - insetPx * 2).coerceAtLeast(2)
+        val cropHeight = (sourceHeight - insetPx * 2).coerceAtLeast(2)
+        val outputWidth = 1080
+        val outputHeight = ((outputWidth.toFloat() * cropHeight / cropWidth).toInt() / 2 * 2).coerceAtLeast(2)
+
+        val overlaySnapshot = if (
+            overlayContainer.width > 0 && overlayContainer.height > 0 &&
+            overlayContainer.childCount > 0
+        ) {
+            Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val canvas = Canvas(bitmap)
+                canvas.scale(
+                    outputWidth.toFloat() / overlayContainer.width,
+                    outputHeight.toFloat() / overlayContainer.height
+                )
+                canvas.translate(-insetPx.toFloat(), -insetPx.toFloat())
+                overlayContainer.draw(canvas)
+            }
+        } else null
+
+        val coverFile = customCoverFile?.takeIf { it.isFile && it.length() > 0L }
+            ?: RTVariable.COVER_PHOTO_PATH.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+            ?: selectedCoverBitmap?.let { bitmap ->
+                File(cacheDir, "persistent_cover_${System.currentTimeMillis()}.jpg").also { file ->
+                    file.outputStream().use { stream ->
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream)) {
+                            "Unable to save selected cover"
+                        }
+                    }
+                }
+            }
+
+        val uploadType = when (com.app.hihlo.preferences.UserPreference.selectedMediaToUpload) {
+            "status", "story" -> "status"
+            "reel" -> "reel"
+            else -> "post"
+        }
+        val caption = headlineCaption
+        val colorMatrixSnapshot = activeVideoColorMatrix?.copyOf()
+        val selectedMusicUrl = customMusicUrl
+        val selectedScaleX = playerView.scaleX
+        val selectedScaleY = playerView.scaleY
+        val selectedRotation = playerView.rotation
+        val selectedTranslationX = playerView.translationX
+        val selectedTranslationY = playerView.translationY
+        val selectedViewWidth = playerView.width
+        val selectedViewHeight = playerView.height
+        val cropRatio = com.app.hihlo.preferences.UserPreference.selectedCropRatio
+        val hasTrim = startMs > 0L || (endMs > startMs && endMs < sourceDuration)
+        val hasTransform = kotlin.math.abs(selectedScaleX - 1f) > 0.01f ||
+            kotlin.math.abs(selectedScaleY - 1f) > 0.01f ||
+            kotlin.math.abs(selectedRotation) > 0.5f ||
+            kotlin.math.abs(selectedTranslationX) > 1f ||
+            kotlin.math.abs(selectedTranslationY) > 1f ||
+            minVideoScale > 1.01f
+        val hasVideoEdits = overlaySnapshot != null ||
+            colorMatrixSnapshot != null ||
+            hasTransform ||
+            hasTrim ||
+            !selectedMusicUrl.isNullOrBlank()
+        val appContext = applicationContext
+
+        tvShare.isEnabled = false
+        tvShare.text = "Preparing..."
+        recordingTriggered = true
+        PersistentVideoEnqueueScope.scope.launch {
+            try {
+                val jobId = if (!hasVideoEdits) {
+                    PersistentMediaUploadManager.enqueueUneditedVideo(
+                        context = appContext,
+                        sourceUri = source,
+                        uploadType = uploadType,
+                        caption = caption,
+                        thumbnailFile = coverFile,
+                        postHeightSize = cropRatio
+                    )
+                } else {
+                    PersistentMediaUploadManager.enqueueRenderedVideo(
+                        context = appContext,
+                        sourceUri = source,
+                        uploadType = uploadType,
+                        caption = caption,
+                        overlayBitmap = overlaySnapshot,
+                        thumbnailFile = coverFile,
+                        outputWidth = outputWidth,
+                        outputHeight = outputHeight,
+                        scaleX = selectedScaleX,
+                        scaleY = selectedScaleY,
+                        rotationDegrees = selectedRotation,
+                        translationX = selectedTranslationX,
+                        translationY = selectedTranslationY,
+                        sourceViewWidth = selectedViewWidth,
+                        sourceViewHeight = selectedViewHeight,
+                        colorMatrix = colorMatrixSnapshot,
+                        postHeightSize = cropRatio,
+                        customMusicUrl = selectedMusicUrl,
+                        trimStartMs = startMs,
+                        trimEndMs = endMs
+                    )
+                }
+                Log.d("PersistentMediaUpload", "Video job enqueued: $jobId")
+                if (coverFile != null && RTVariable.COVER_PHOTO_PATH == coverFile.absolutePath) {
+                    RTVariable.COVER_PHOTO_PATH = ""
+                    RTVariable.COVER_PHOTO_URI = ""
+                }
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        setResult(RESULT_OK, Intent().putExtra("persistent_upload_enqueued", true))
+                        finish()
+                    }
+                }
+            } catch (error: Exception) {
+                overlaySnapshot?.takeUnless { it.isRecycled }?.recycle()
+                Log.e("PersistentMediaUpload", "Unable to enqueue edited video", error)
+                withContext(Dispatchers.Main) {
+                    recordingTriggered = false
+                    if (!isFinishing && !isDestroyed) {
+                        captionDialog?.findViewById<AppCompatButton>(R.id.btnUpload)?.isEnabled = true
+                        tvShare.isEnabled = true
+                        tvShare.text = "Share"
+                        Toast.makeText(
+                            this@ImageVideoConverter,
+                            error.localizedMessage ?: "Unable to queue video upload",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
     }

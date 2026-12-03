@@ -28,9 +28,15 @@ class StatusAdapter(
 ) : RecyclerView.Adapter<StatusAdapter.ViewHolder>() {
 
     private var uploadProgress: Int? = null
+    private var uploadStage: String? = null
 
     fun updateUploadProgress(progress: Int?) {
         uploadProgress = progress?.coerceIn(0, 100)
+        notifyItemChanged(0)
+    }
+
+    fun updateUploadStage(stage: String?) {
+        uploadStage = stage
         notifyItemChanged(0)
     }
 
@@ -100,12 +106,17 @@ class StatusAdapter(
             holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
             holder.binding.uploadLayout.isVisible = true
             holder.binding.storyUploadRingContainer.isVisible = isUploading
-            holder.binding.uploadText.text = if (isUploading) "Processing..." else "Upload"
+            val stageLabel = when (uploadStage) {
+                "uploading" -> "Uploading..."
+                "queued" -> "Queued..."
+                else -> "Processing..."
+            }
+            holder.binding.uploadText.text = if (isUploading) stageLabel else "Upload"
             holder.uploadDimOverlay.isVisible = isUploading
             holder.uploadPercentLabel.isVisible = isUploading
             holder.uploadPercentLabel.text = "${uploadProgress ?: 0}%"
             holder.uploadPercentLabel.contentDescription =
-                if (isUploading) "Processing ${uploadProgress ?: 0} percent" else null
+                if (isUploading) "$stageLabel ${uploadProgress ?: 0} percent" else null
             holder.binding.uploadIcon.isVisible = !isUploading
             holder.binding.uploadLayout.isEnabled = !isUploading
             holder.binding.uploadLayout.alpha = if (isUploading) 0.85f else 1f

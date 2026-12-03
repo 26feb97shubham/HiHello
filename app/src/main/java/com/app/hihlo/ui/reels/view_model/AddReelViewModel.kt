@@ -18,6 +18,8 @@ import androidx.lifecycle.ViewModel
 import com.app.hihlo.model.add_story_model.AddStoryResponse
 import com.app.hihlo.model.common_response.CommonResponse
 import com.app.hihlo.network_call.repository.ApiRepository
+import com.app.hihlo.preferences.UserPreference
+import com.app.hihlo.upload.PersistentMediaUploadManager
 import com.app.hihlo.utils.BackendMediaConverter
 import com.app.hihlo.utils.BackgroundVideoRenderer
 import com.app.hihlo.utils.MultipartUtils
@@ -86,8 +88,9 @@ class AddReelViewModel : ViewModel() {
     fun getAddStoryLiveData(): LiveData<Resources<AddStoryResponse>> = addStoryLiveData
 
     /**
-     * Starts video rendering independently of the editor Fragment. Once Media3 finishes,
-     * the already-rendered MP4 is passed to the existing background multipart upload/API flow.
+     * Home uploads persist the source and immutable editor parameters, then let WorkManager
+     * render and upload independently of the editor/process. Profile uploads retain the
+     * existing process-scoped path until the profile flow is migrated.
      */
     fun enqueueBackgroundVideoPost(
         context: Context,
@@ -106,14 +109,57 @@ class AddReelViewModel : ViewModel() {
         sourceViewHeight: Int,
         colorMatrix: FloatArray?,
         postHeightSize: Int,
-        uploadType: String = "post"
+        uploadType: String = "post",
+        customMusicUrl: String? = null,
+        trimStartMs: Long = 0L,
+        trimEndMs: Long = -1L
     ) {
         val appContext = context.applicationContext
-        val output = File(appContext.cacheDir, "HiHlo_${uploadType}_render_${System.currentTimeMillis()}.mp4")
         if (uploadType == "reel") addReelLiveData.postValue(Resources.loading(null))
         else addPostLiveData.postValue(Resources.loading(null))
         updateHomeUploadProgress(0)
 
+        if (UserPreference.mediaUploadSource != "profile") {
+            val selectedCover = if (uploadType != "status") {
+                RTVariable.COVER_PHOTO_PATH.takeIf { it.isNotBlank() && File(it).isFile }?.let { File(it) }
+            } else null
+            if (selectedCover != null || uploadType == "status") RTVariable.COVER_PHOTO_PATH = ""
+            MediaUploadProcessScope.scope.launch {
+                try {
+                    val jobId = PersistentMediaUploadManager.enqueueRenderedVideo(
+                        context = appContext,
+                        sourceUri = sourceUri,
+                        uploadType = uploadType,
+                        caption = caption,
+                        overlayBitmap = overlayBitmap,
+                        thumbnailFile = selectedCover,
+                        outputWidth = outputWidth,
+                        outputHeight = outputHeight,
+                        scaleX = scaleX,
+                        scaleY = scaleY,
+                        rotationDegrees = rotationDegrees,
+                        translationX = translationX,
+                        translationY = translationY,
+                        sourceViewWidth = sourceViewWidth,
+                        sourceViewHeight = sourceViewHeight,
+                        colorMatrix = colorMatrix,
+                        postHeightSize = postHeightSize,
+                        customMusicUrl = customMusicUrl,
+                        trimStartMs = trimStartMs,
+                        trimEndMs = trimEndMs
+                    )
+                    Log.d("MediaUpload", "Persistent render/upload job enqueued: $jobId")
+                } catch (error: Exception) {
+                    overlayBitmap?.takeUnless { it.isRecycled }?.recycle()
+                    Log.e("MediaUpload", "Unable to enqueue persistent video render", error)
+                    updateHomeUploadProgress(null)
+                    postUploadFailure(uploadType, error.localizedMessage ?: "Unable to queue video")
+                }
+            }
+            return
+        }
+
+        val output = File(appContext.cacheDir, "HiHlo_${uploadType}_render_${System.currentTimeMillis()}.mp4")
         BackgroundVideoRenderer.render(
             context = appContext,
             source = sourceUri,
@@ -159,10 +205,8 @@ class AddReelViewModel : ViewModel() {
     }
 
     /**
-     * Runs on the Activity-scoped ViewModel so leaving the media editor immediately
-     * does not cancel conversion, storage upload, or the final create API request.
-     * Large media files are uploaded once to the configured storage provider; only
-     * their resulting URLs are sent to the create endpoints.
+     * Home-originated uploads are staged in filesDir and scheduled through WorkManager.
+     * Profile-originated uploads temporarily retain the existing process-scoped flow.
      */
     fun enqueueBackgroundUpload(
         context: Context,
@@ -193,6 +237,35 @@ class AddReelViewModel : ViewModel() {
             "reel" -> addReelLiveData.postValue(Resources.loading(null))
             else -> addPostLiveData.postValue(Resources.loading(null))
         }
+        // Home-originated uploads are handed to WorkManager after their inputs are
+        // copied into durable app-private storage. Profile uploads keep the existing
+        // Activity-observed path until that screen is migrated to the persistent queue.
+        if (UserPreference.mediaUploadSource != "profile") {
+            updateHomeUploadProgress(0)
+            val selectedCover = if (uploadType != "status") RTVariable.COVER_PHOTO_PATH.takeIf { it.isNotBlank() && File(it).isFile }?.let { File(it) } else null
+            if (selectedCover != null || uploadType == "status") RTVariable.COVER_PHOTO_PATH = ""
+            val resolvedThumbnail = thumbnailFile ?: selectedCover
+            MediaUploadProcessScope.scope.launch {
+                try {
+                    val jobId = PersistentMediaUploadManager.enqueue(
+                        context = appContext,
+                        uploadType = uploadType,
+                        assetType = assetType,
+                        caption = caption,
+                        mediaFiles = files,
+                        thumbnailFile = resolvedThumbnail,
+                        postHeightSize = postHeightSize
+                    )
+                    Log.d("MediaUpload", "Persistent upload job enqueued: $jobId")
+                } catch (error: Exception) {
+                    Log.e("MediaUpload", "Unable to enqueue persistent upload", error)
+                    updateHomeUploadProgress(null)
+                    postUploadFailure(uploadType, error.localizedMessage ?: "Unable to queue upload")
+                }
+            }
+            return
+        }
+
         // Keep progress reported by the media editor; do not reset it when the
         // upload Activity starts. This state is shared with Home across Activities.
         if (HomeUploadProgressStore.current() == null) updateHomeUploadProgress(0)
