@@ -106,7 +106,11 @@ class StatusAdapter(
             holder.binding.plusBottomRight.isVisible = !isUploading && !item.isStoriesUploaded
             holder.binding.uploadLayout.isVisible = true
             holder.binding.storyUploadRingContainer.isVisible = isUploading
-            val stageLabel = if (uploadStage == "uploading") "Uploading..." else "Processing..."
+            val stageLabel = when (uploadStage) {
+                "uploading" -> "Uploading..."
+                "queued" -> "Queued..."
+                else -> "Processing..."
+            }
             holder.binding.uploadText.text = if (isUploading) stageLabel else "Upload"
             holder.uploadDimOverlay.isVisible = isUploading
             holder.uploadPercentLabel.isVisible = isUploading
