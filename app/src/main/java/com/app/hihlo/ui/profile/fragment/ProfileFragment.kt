@@ -130,6 +130,18 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
 
     override fun onResume() {
         super.onResume()
+        // Covers returning here without the view being recreated.
+        if (applyPendingMyProfileDeletes()) {
+            if (::profileMediaViewPager.isInitialized) {
+                restoreExistingProfileMediaViewPagerIfAvailable()
+            }
+            viewModel.hitProfileDataApi(
+                "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
+                    requireContext(),
+                    LOGIN_DATA
+                )?.payload?.authToken, "1", "14"
+            )
+        }
         val myUserId = Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.userId.toString()
         if (isMyProfile == "0" && userId.isNotEmpty() && userId != myUserId) {
             (requireActivity() as? HomeActivity)?.apply {
@@ -340,6 +352,10 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
         Log.d("BACK_DELAY_DEBUG", "ProfileFragment onViewCreated: ${System.currentTimeMillis()}")
 
         Log.d("PROFILE_REFRESH_DEBUG", "ProfileFragment onViewCreated")
+
+        // A post/reel was deleted on another screen: drop it before the grid is shown.
+        // onMyProfileOpened() below then reloads from the server for fresh counts.
+        applyPendingMyProfileDeletes()
 
         restoreExistingProfileMediaViewPagerIfAvailable()
 
@@ -782,6 +798,50 @@ class ProfileFragment : BaseFragment<FragmentProfileBinding>() {
                 Status.ERROR -> Log.e("TAG", "Post upload error: ${it.message}")
             }
         }
+    }
+
+    private fun isShowingMyProfile(): Boolean {
+        val myUserId = Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(),
+            LOGIN_DATA
+        )?.payload?.userId.toString()
+        return isMyProfile == "1" || userId == myUserId
+    }
+
+    /**
+     * Removes posts/reels the user deleted elsewhere (post list, reel viewer, home feed)
+     * from the grid we are about to show, and makes the next profile response rebuild
+     * the Posts/Reels tabs. Returns true if anything was pending.
+     */
+    private fun applyPendingMyProfileDeletes(): Boolean {
+        if (!isShowingMyProfile() || !viewModel.hasPendingMyProfileDeletes()) return false
+
+        val deletedPostIds = viewModel.pendingDeletedPostIds.toSet()
+        val deletedReelIds = viewModel.pendingDeletedReelIds.toSet()
+        viewModel.pendingDeletedPostIds.clear()
+        viewModel.pendingDeletedReelIds.clear()
+
+        fun Posts.dropDeleted(ids: Set<Int>) {
+            if (ids.isNotEmpty()) data.removeAll { item -> item.id != null && item.id in ids }
+        }
+
+        viewModel.cachedMyProfileResponse?.payload?.let { payload ->
+            payload.posts.dropDeleted(deletedPostIds)
+            payload.reels.dropDeleted(deletedReelIds)
+        }
+        if (::profileMediaViewPager.isInitialized) {
+            profileMediaViewPager.posts.dropDeleted(deletedPostIds)
+            profileMediaViewPager.reels.dropDeleted(deletedReelIds)
+        }
+        RTVariable.profileReelsCache.removeAll { reel -> reel.id in deletedReelIds }
+
+        Log.d(
+            "PROFILE_REFRESH_DEBUG",
+            "forceMyProfileMediaRefresh set TRUE at: MEDIA_DELETED posts=$deletedPostIds reels=$deletedReelIds"
+        )
+        forceMyProfileMediaRefresh = true
+        viewModel.isMyProfileLoaded = false
+        return true
     }
 
     private fun restoreExistingProfileMediaViewPagerIfAvailable() {

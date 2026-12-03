@@ -75,6 +75,28 @@ class GetProfileViewModel :ViewModel() {
     var isMyProfileLoaded = false
     var cachedMyProfileResponse: GetProfileResponse? = null
 
+    /**
+     * Ids of the user's own posts/reels deleted from another screen (post list,
+     * reel viewer, home feed) since My Profile last rendered. My Profile drops
+     * them from its grid straight away and then reloads from the server, so the
+     * deleted item disappears and the counts update, like Instagram.
+     */
+    val pendingDeletedPostIds = mutableSetOf<Int>()
+    val pendingDeletedReelIds = mutableSetOf<Int>()
+
+    fun onMyPostDeleted(postId: Int?) {
+        postId?.let { pendingDeletedPostIds.add(it) }
+        isMyProfileLoaded = false
+    }
+
+    fun onMyReelDeleted(reelId: Int?) {
+        reelId?.let { pendingDeletedReelIds.add(it) }
+        isMyProfileLoaded = false
+    }
+
+    fun hasPendingMyProfileDeletes(): Boolean =
+        pendingDeletedPostIds.isNotEmpty() || pendingDeletedReelIds.isNotEmpty()
+
     private val profileLiveData = SingleLiveEvent<Resources<GetProfileResponse>>()
 
     private val userToCreatorStatusLiveData = SingleLiveEvent<Resources<GetUserToCreatorStatusResponse>>()

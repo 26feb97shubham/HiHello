@@ -79,6 +79,7 @@ import com.app.hihlo.ui.reels.adapter.ReelAdapter
 import com.app.hihlo.ui.reels.bottom_sheet.BlockFlagBottomSheet
 import com.app.hihlo.ui.reels.bottom_sheet.CommentReelBottomSheet
 import com.app.hihlo.ui.reels.view_model.ReelsViewModel
+import com.app.hihlo.ui.profile.view_model.GetProfileViewModel
 import com.app.hihlo.ui.trim_video.TrimVideoActivity
 import com.app.hihlo.utils.CommonUtils.showCustomDialogWithBinding
 import com.app.hihlo.HiHloApplication
@@ -153,6 +154,8 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     private var commentOnReelPosition = 0
     private var targetPosition = 0
     private val viewModel6: StatusViewModel by activityViewModels()
+    private val profileViewModel: GetProfileViewModel by activityViewModels()
+    private var deletingReelId: String? = null
     private lateinit var statusListGlobal: List<StoryUser>
 
     private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -801,6 +804,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     btnYes = "Delete",
                     btnNo = "Cancel",
                     onYes = {
+                        deletingReelId = reelId
                         viewModel.hitDeleteReelDataApi(
                             token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
                                 requireContext(),
@@ -1495,29 +1499,17 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     Log.e("TAG", "delete reel success: ${Gson().toJson(it)}")
 
                     if (it.data?.status == 1) {
-
-                        val currentPosition = binding.viewPager.currentItem
-
-                        if (currentPosition in reelsList.indices) {
-                            reelsList.removeAt(currentPosition)
+                        // The old code removed from `reelsList`, which is never filled in the
+                        // profile viewer, so the deleted reel stayed and the pager went blank.
+                        // Like Instagram: drop the reel, tell My Profile, and go back to the grid.
+                        val deletedId = deletingReelId?.toIntOrNull()
+                        deletingReelId = null
+                        if (deletedId != null) {
+                            currentReelsList.removeAll { reel -> reel.id == deletedId }
                         }
-
-                        if (reelsList.isNotEmpty()) {
-                            adapter.updateList(reelsList)
-
-                            // Ensure ViewPager position remains valid
-                            val newPosition =
-                                currentPosition.coerceAtMost(reelsList.lastIndex)
-
-                            binding.viewPager.setCurrentItem(newPosition, false)
-                        } else {
-                            // No reels left
-                            adapter.updateList(mutableListOf())
-
-                            // Optional: close screen or show empty state
-                            // findNavController().popBackStack()
-                            // showEmptyState()
-                        }
+                        profileViewModel.onMyReelDeleted(deletedId)
+                        if (::exoPlayer.isInitialized) exoPlayer.pause()
+                        findNavController().popBackStack()
 
                     } else {
                         Toast.makeText(
