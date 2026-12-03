@@ -953,17 +953,58 @@ class AddReelFragment : Fragment() {
     private var isUploadEnqueued = false
 
     /**
-     * Snapshot only the editor state that must be read from Views, enqueue all
-     * expensive preparation/upload work on the process-scoped worker, then return
-     * Home. No delayed callback is allowed to touch this Fragment after navigation.
+     * Make Home visible before doing any editor bitmap work. The editor Views are
+     * retained by the captured binding until the next Home frame; preparation then
+     * runs as a deferred handoff and the actual conversion/network work stays in IO.
      */
     private fun enqueueSelectedMediaAndReturnHome() {
         if (isUploadEnqueued) return
 
         val appContext = requireContext().applicationContext
-        val homeActivity = activity as? HomeActivity
+        val uploadViewModel = viewModel
+        val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
+        isUploadEnqueued = true
+
+        if (shouldReturnHome) {
+            val navController = findNavController()
+            // Navigate with zero-duration transitions so the editor is not kept
+            // visually on screen while Navigation runs its default pop animation.
+            navController.navigate(
+                R.id.homeNewFragment,
+                null,
+                androidx.navigation.NavOptions.Builder()
+                    .setLaunchSingleTop(true)
+                    .setRestoreState(true)
+                    .setPopUpTo(R.id.homeNewFragment, inclusive = false, saveState = true)
+                    .setEnterAnim(0)
+                    .setExitAnim(0)
+                    .setPopEnterAnim(0)
+                    .setPopExitAnim(0)
+                    .build()
+            )
+            (activity as? HomeActivity)?.let {
+                it.updateBottomBarState(R.id.homeNewFragment)
+                it.showBottomElements()
+            }
+
+            // Wait for Home's first frame before reading/capturing editor content.
+            // This prevents crop/overlay bitmap work from delaying the navigation.
+            uploadViewModel.enqueueAfterHomeFrame {
+                prepareSelectedMediaAndEnqueue(appContext, uploadViewModel)
+            }
+        } else {
+            prepareSelectedMediaAndEnqueue(appContext, uploadViewModel)
+        }
+    }
+
+    private fun prepareSelectedMediaAndEnqueue(
+        appContext: android.content.Context,
+        uploadViewModel: AddReelViewModel
+    ) {
+        // Keep the Activity ViewModel alive after the editor Fragment is removed.
+        val viewModel = uploadViewModel
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
-            requireContext(), LOGIN_DATA
+            appContext, LOGIN_DATA
         )?.payload?.authToken.orEmpty()
         val uploadType = when (UserPreference.selectedMediaToUpload) {
             "status", "story" -> "status"
@@ -972,19 +1013,15 @@ class AddReelFragment : Fragment() {
         }
         val captionText = binding.caption.text?.toString().orEmpty()
         val mediaList = UserPreference.selectedMediaList.toList()
-        val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
-
-        // Build a no-View upload task first. Only lightweight editor snapshots are
-        // captured here; conversion, rendering, file copying and network work start
-        // after Home has been restored and had a chance to draw its first frame.
+        // The Home destination has already rendered before this method is called.
+        // Preserve the editor Views until their lightweight render snapshot is captured;
+        // all media encoding and network work remains in the process-scoped IO pipeline.
         var startBackgroundUpload: (() -> Unit)? = null
 
         try {
             check(token != "Bearer " && token.isNotBlank()) {
                 "Your session has expired. Please log in again."
             }
-            isUploadEnqueued = true
-
             when {
                 mediaList.size > 1 -> {
                     val preparedFiles = preparedMultiPhotoFiles.toList()
@@ -1036,8 +1073,8 @@ class AddReelFragment : Fragment() {
                             )
                         }
                     } else if (imageView.width > 0 && imageView.height > 0) {
-                        // Capture the exact editor composition before its Views are
-                        // destroyed; bitmap composition and encoding remain background work.
+                        // Capture the retained editor composition after Home's first
+                        // frame; bitmap encoding and upload remain in the IO pipeline.
                         val sourceBitmap = imageView.getCroppedBitmap()
                         val overlayView = binding.overlayContainer
                         val overlayBitmap = if (
@@ -1104,8 +1141,8 @@ class AddReelFragment : Fragment() {
                     if (hasOverlays) {
                         // Plain videos need no editor re-rendering. Send the original URI
                         // through the background normalizer so Home can return immediately.
-                        // Snapshot overlay and player transforms while the editor
-                        // still exists; the expensive Media3 render is deferred until Home.
+                        // Snapshot overlay and player transforms from the retained editor
+                        // view tree; Media3 rendering/upload runs in the process scope.
                         val ratio = when (selectedRatioIndex) {
                             2 -> 4f / 5f
                             3 -> 3f / 4f
@@ -1186,30 +1223,15 @@ class AddReelFragment : Fragment() {
                 "Unable to prepare the selected media for upload."
             }
 
-            if (shouldReturnHome) {
-                // Remove the editor from the navigation stack before conversion/upload.
-                // Prefer the explicit Home destination, with an Activity fallback only
-                // if the current navigation stack is in an unexpected state.
-                val navController = findNavController()
-                val returnedToHome = navController.popBackStack(R.id.homeNewFragment, false)
-                if (!returnedToHome) {
-                    if (homeActivity != null) homeActivity.popBackToHome()
-                    else navController.navigate(R.id.homeNewFragment)
-                }
-
-                // This process-scoped handoff survives editor teardown and starts work
-                // only after Home has had its next display frame.
-                viewModel.enqueueAfterHomeFrame(uploadTask)
-            } else {
-                // Profile-origin uploads stay on Profile and use the existing flow.
-                uploadTask.invoke()
-            }
+            // Navigation already happened before any View/bitmap preparation.
+            // This only schedules the process-scoped IO conversion/upload pipeline.
+            uploadTask.invoke()
         } catch (error: Exception) {
             isUploadEnqueued = false
             binding.uploadButton.isEnabled = true
             binding.uploadButton.text = "Upload"
             Toast.makeText(
-                requireContext(),
+                appContext,
                 error.localizedMessage ?: "Unable to start upload. Please try again.",
                 Toast.LENGTH_LONG
             ).show()
