@@ -1073,8 +1073,8 @@ class AddReelFragment : Fragment() {
                             )
                         }
                     } else if (imageView.width > 0 && imageView.height > 0) {
-                        // Capture the exact editor composition before its Views are
-                        // destroyed; bitmap composition and encoding remain background work.
+                        // Capture the retained editor composition after Home's first
+                        // frame; bitmap encoding and upload remain in the IO pipeline.
                         val sourceBitmap = imageView.getCroppedBitmap()
                         val overlayView = binding.overlayContainer
                         val overlayBitmap = if (
@@ -1141,8 +1141,8 @@ class AddReelFragment : Fragment() {
                     if (hasOverlays) {
                         // Plain videos need no editor re-rendering. Send the original URI
                         // through the background normalizer so Home can return immediately.
-                        // Snapshot overlay and player transforms while the editor
-                        // still exists; the expensive Media3 render is deferred until Home.
+                        // Snapshot overlay and player transforms from the retained editor
+                        // view tree; Media3 rendering/upload runs in the process scope.
                         val ratio = when (selectedRatioIndex) {
                             2 -> 4f / 5f
                             3 -> 3f / 4f
