@@ -2055,14 +2055,11 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             }
 
             bottomSheet.setOnMediaSelectedListener { uri, type, headline ->
-                val mediaType = type
+                // The picker returns to the Home screen, so enqueue URI copying and
+                // all subsequent video normalization/upload work on the process worker.
                 val contentUri = Uri.parse(uri)
-                RTVariable.HEADLINE_CAPTION = headline
-                Handler(Looper.getMainLooper()).post {
-                    val file = getCacheFileFromContentUri(contentUri, mediaType)
-                    val typeCode = if (mediaType == "video") "V" else "I"
-                    file?.let { uploadImage(it, typeCode, "reel") }
-                }
+                val typeCode = if (type == "video") "V" else "I"
+                enqueueHomeUriUpload(contentUri, typeCode, "reel", headline)
             }
             bottomSheet.show(parentFragmentManager, "VideoFilePickerBottomSheet")
         } else {
@@ -2154,14 +2151,12 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                                 }
 
                                 bottomSheet.setOnMediaSelectedListener { uri, type, headline ->
-                                    val mediaType = type
+                                    // Home is already visible for this picker flow. Pass the
+                                    // selected URI directly to the background worker so file
+                                    // copying never blocks the Home UI thread.
                                     val contentUri = Uri.parse(uri)
-                                    RTVariable.HEADLINE_CAPTION = headline
-                                    Handler(Looper.getMainLooper()).post {
-                                        val file = getCacheFileFromContentUri(contentUri, mediaType)
-                                        val typeCode = if (mediaType == "video") "V" else "I"
-                                        file?.let { uploadImage(it, typeCode, "status") }
-                                    }
+                                    val typeCode = if (type == "video") "V" else "I"
+                                    enqueueHomeUriUpload(contentUri, typeCode, "status", headline)
                                 }
                                 bottomSheet.show(parentFragmentManager, "FilePickerBottomSheet")
                             } else {
@@ -2200,6 +2195,37 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
 
             ).show()
         }
+    }
+
+    /**
+     * Starts a Home-origin Story/Reel upload without copying media on the main thread.
+     * The Activity-scoped ViewModel transfers URI preparation, normalization and API
+     * work to the process upload scope while Home remains interactive.
+     */
+    private fun enqueueHomeUriUpload(
+        contentUri: Uri,
+        assetType: String,
+        uploadType: String,
+        caption: String
+    ) {
+        val authToken = Preferences.getCustomModelPreference<LoginResponse>(
+            requireContext(), LOGIN_DATA
+        )?.payload?.authToken.orEmpty()
+        if (authToken.isBlank()) {
+            Toast.makeText(requireContext(), "Please login again to upload media", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        RTVariable.HEADLINE_CAPTION = ""
+        addReelViewModel.enqueueBackgroundUriUpload(
+            context = requireContext().applicationContext,
+            sourceUri = contentUri,
+            token = "Bearer $authToken",
+            uploadType = uploadType,
+            assetType = assetType,
+            caption = caption,
+            postHeightSize = UserPreference.selectedCropRatio
+        )
     }
 
     private suspend fun isStoryLimitReached(): Boolean {
