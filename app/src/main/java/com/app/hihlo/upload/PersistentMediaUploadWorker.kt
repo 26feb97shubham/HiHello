@@ -57,7 +57,9 @@ class PersistentMediaUploadWorker(
             ?: return Result.failure()
         val mediaPaths = inputData.getStringArray(KEY_MEDIA_PATHS)?.toList().orEmpty()
         val mediaUris = inputData.getStringArray(KEY_MEDIA_URIS)?.toList().orEmpty()
-        val uploadType = inputData.getString(KEY_UPLOAD_TYPE) ?: return Result.failure()
+        val uploadType = PersistentMediaUploadManager.normalizeUploadType(
+            inputData.getString(KEY_UPLOAD_TYPE) ?: return Result.failure()
+        )
         val assetType = inputData.getString(KEY_ASSET_TYPE) ?: return Result.failure()
         // Long captions are stored in a file so the WorkManager input stays under its 10 KB limit (HH-041).
         val caption = inputData.getString(KEY_CAPTION_PATH)
@@ -221,8 +223,14 @@ class PersistentMediaUploadWorker(
             }
 
             setProgress(workDataOf(KEY_PROGRESS to 15, KEY_STAGE to "uploading"))
-            // The job id is stable across retries, so the backend can drop a repeated publish (HH-007).
-            val idempotencyKey = jobDirectory.name
+            // No Idempotency-Key header: the backend does not support it yet, and the
+            // request must match the direct Profile upload exactly.
+            val idempotencyKey: String? = null
+            android.util.Log.i(
+                TAG,
+                "Publishing upload_type=$uploadType assetType=$resolvedAssetType endpoint=" +
+                    when (uploadType) { "status" -> "add-story"; "reel" -> "post-reels"; else -> "add-post" }
+            )
             val successful = when (uploadType) {
                 "status" -> {
                     val response = repository.addStoryApiMultiPart(
@@ -239,7 +247,7 @@ class PersistentMediaUploadWorker(
                     )
                     response.status == 1 && response.code == 200
                 }
-                else -> {
+                "post" -> {
                     val cover = thumbnail ?: normalizedFiles.first()
                     val response = repository.addPostApiMultiPart(
                         token, resolvedAssetType, caption, postHeight, cover, normalizedFiles, progressCallback,
@@ -247,6 +255,8 @@ class PersistentMediaUploadWorker(
                     )
                     response.status == 1 && response.code == 200
                 }
+                // normalizeUploadType() only returns the three values above.
+                else -> return permanentFailure(jobDirectory, "Unknown upload type")
             }
 
             if (!successful) {
