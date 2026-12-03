@@ -100,6 +100,7 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
                     .buildUpon()
                     .setMaxVideoBitrate(2_500_000)
                     .build()
+                ReelPlaybackMetrics.attach(this)
             }
     }
 
@@ -145,6 +146,26 @@ class ReelPlayerPool(context: Context, poolSize: Int = 3) {
 
     /** URL currently loaded for [index], or null. Lets a page tell if its player got new media. */
     fun urlFor(index: Int): String? = slots.firstOrNull { it.index == index }?.url
+
+    /**
+     * Re-prepare every pooled player that stopped on an error (e.g. the network dropped while it
+     * was loading). prepare() resumes from the same position and reuses whatever is already in
+     * the disk cache, so only the missing ranges are fetched again.
+     * @return how many players were restarted.
+     */
+    fun recoverFailed(): Int {
+        var count = 0
+        slots.forEach { slot ->
+            if (slot.index >= 0 && slot.player.playerError != null) {
+                slot.player.prepare()
+                count++
+            }
+        }
+        return count
+    }
+
+    /** Bytes currently held in the shared video disk cache (for debug metrics). */
+    fun cacheSpaceBytes(): Long = VideoCacheManager.getCache(app).cacheSpace
 
     fun pauseAll() {
         slots.forEach { it.player.playWhenReady = false }

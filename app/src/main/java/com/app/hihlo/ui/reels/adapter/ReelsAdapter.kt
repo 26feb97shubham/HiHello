@@ -135,6 +135,13 @@ class ReelAdapter(
         }
     }
 
+    /** Detach every page from its player (screen destroyed). Prevents leaking views / players. */
+    fun releasePoolPlayers() {
+        surfaceOwner.values.toList().forEach { it.detachPlayer() }
+        surfaceOwner.clear()
+        currentViewHolder = null
+    }
+
     /**
      * Make [holder] the visible, playing page. If its pool player is already on its surface
      * with a frame drawn, nothing is hidden or re-attached, so the swipe ends with no flash.
@@ -162,7 +169,12 @@ class ReelAdapter(
             holder.attachPlayer()
         }
         if (holder.hasFrame()) holder.hideThumbnail() else holder.showThumbnail()
-        holder.hideLoader()
+        val p = holder.playerView.player
+        if (p != null && (p.playbackState == Player.STATE_BUFFERING || p.playerError != null)) {
+            holder.showLoader() // appears only if still stalled after 500 ms
+        } else {
+            holder.hideLoader()
+        }
         applyCornerRadiusToViewHolder(holder)
         holder.updateMuteIcon()
         holder.updateProgress(0f)
@@ -200,12 +212,23 @@ class ReelAdapter(
             applyCornerRadiusToViewHolder(this)
         }
 
+        // Instagram-style buffering indicator: only if the visible reel is still stalled after
+        // 500 ms, so preloaded reels (which start at once) never flash a spinner.
+        private val showLoaderRunnable = Runnable {
+            val p = listenerPlayer
+            val stalled = p != null && (p.playbackState == Player.STATE_BUFFERING || p.playerError != null)
+            if (bindingAdapterPosition == currentPlayingPosition && stalled) {
+                loader.visibility = View.VISIBLE
+            }
+        }
+
         fun showLoader() {
-            // Buffering indicator is intentionally disabled; the shared player is prewarmed.
-            loader.visibility = View.GONE
+            loader.removeCallbacks(showLoaderRunnable)
+            loader.postDelayed(showLoaderRunnable, 500)
         }
 
         fun hideLoader() {
+            loader.removeCallbacks(showLoaderRunnable)
             loader.visibility = View.GONE
         }
 //        private val title = binding.title
