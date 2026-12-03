@@ -965,10 +965,25 @@ class AddReelFragment : Fragment() {
         val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
         isUploadEnqueued = true
 
+        // Capture every value that depends on the editor View hierarchy before navigation.
+        // Navigation destroys this Fragment's view binding, so no delayed callback may read it.
+        val enqueueAction = try {
+            prepareSelectedMediaEnqueueAction(appContext, uploadViewModel)
+        } catch (error: Exception) {
+            isUploadEnqueued = false
+            binding.uploadButton.isEnabled = true
+            binding.uploadButton.text = "Upload"
+            Toast.makeText(
+                appContext,
+                error.localizedMessage ?: "Unable to prepare media upload",
+                Toast.LENGTH_LONG
+            ).show()
+            Log.e("AddReelFragment", "Unable to capture upload snapshot", error)
+            return
+        }
+
         if (shouldReturnHome) {
             val navController = findNavController()
-            // Navigate with zero-duration transitions so the editor is not kept
-            // visually on screen while Navigation runs its default pop animation.
             navController.navigate(
                 R.id.homeNewFragment,
                 null,
@@ -987,20 +1002,18 @@ class AddReelFragment : Fragment() {
                 it.showBottomElements()
             }
 
-            // Wait for Home's first frame before reading/capturing editor content.
-            // This prevents crop/overlay bitmap work from delaying the navigation.
-            uploadViewModel.enqueueAfterHomeFrame {
-                prepareSelectedMediaAndEnqueue(appContext, uploadViewModel)
-            }
+            // The snapshot is now independent of this Fragment. Start enqueueing only
+            // after Home has rendered its first frame; media work stays off the main thread.
+            uploadViewModel.enqueueAfterHomeFrame(enqueueAction)
         } else {
-            prepareSelectedMediaAndEnqueue(appContext, uploadViewModel)
+            enqueueAction()
         }
     }
 
-    private fun prepareSelectedMediaAndEnqueue(
+    private fun prepareSelectedMediaEnqueueAction(
         appContext: android.content.Context,
         uploadViewModel: AddReelViewModel
-    ) {
+    ): () -> Unit {
         // Keep the Activity ViewModel alive after the editor Fragment is removed.
         val viewModel = uploadViewModel
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
@@ -1016,9 +1029,8 @@ class AddReelFragment : Fragment() {
         val selectedTrimStartMs = UserPreference.selectedVideoTrimStartMs
         val selectedTrimEndMs = UserPreference.selectedVideoTrimEndMs
         val hasSelectedTrim = selectedTrimStartMs > 0L || selectedTrimEndMs > 0L
-        // The Home destination has already rendered before this method is called.
-        // Preserve the editor Views until their lightweight render snapshot is captured;
-        // all media encoding and network work remains in the process-scoped IO pipeline.
+        // This method runs while the editor Views are still alive. It captures immutable
+        // media/editor state only; the returned action performs the actual background handoff.
         var startBackgroundUpload: (() -> Unit)? = null
 
         try {
@@ -1230,21 +1242,15 @@ class AddReelFragment : Fragment() {
                 "Unable to prepare the selected media for upload."
             }
 
-            // Navigation already happened before any View/bitmap preparation.
-            // This only schedules the process-scoped IO conversion/upload pipeline.
-            uploadTask.invoke()
-            UserPreference.selectedVideoTrimStartMs = 0L
-            UserPreference.selectedVideoTrimEndMs = -1L
+            // This closure contains only captured values and the Activity-scoped ViewModel;
+            // it never reads Fragment binding after Home navigation destroys the editor view.
+            return {
+                uploadTask.invoke()
+                UserPreference.selectedVideoTrimStartMs = 0L
+                UserPreference.selectedVideoTrimEndMs = -1L
+            }
         } catch (error: Exception) {
-            isUploadEnqueued = false
-            binding.uploadButton.isEnabled = true
-            binding.uploadButton.text = "Upload"
-            Toast.makeText(
-                appContext,
-                error.localizedMessage ?: "Unable to start upload. Please try again.",
-                Toast.LENGTH_LONG
-            ).show()
-            Log.e("AddReelFragment", "Unable to prepare background upload", error)
+            throw error
         }
     }
 
