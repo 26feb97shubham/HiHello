@@ -103,13 +103,19 @@ class ApiRepository {
         mediaFiles: List<File>,
         onProgress: ((Long, Long) -> Unit)? = null
     ): CommonResponse {
+        val allFiles = listOf(thumbnail) + mediaFiles
+        val progressCallbacks = createMultipartProgressCallbacks(allFiles, onProgress)
         return apiService.addPost(
             token = token,
             assetType = MultipartUtils.text(assetType),
             caption = MultipartUtils.text(caption),
             postHeightSize = MultipartUtils.text(postHeightSize.toString()),
-            thumbnail = MultipartUtils.mediaPart(thumbnail, "thumbnail"),
-            media = mediaFiles.map { MultipartUtils.mediaPart(it, onProgress = onProgress) }
+            thumbnail = MultipartUtils.mediaPart(
+                thumbnail, "thumbnail", progressCallbacks.getOrNull(0)
+            ),
+            media = mediaFiles.mapIndexed { index, file ->
+                MultipartUtils.mediaPart(file, onProgress = progressCallbacks[index + 1])
+            }
         )
     }
 
@@ -123,12 +129,18 @@ class ApiRepository {
         mediaFiles: List<File>,
         onProgress: ((Long, Long) -> Unit)? = null
     ): CommonResponse {
+        val allFiles = listOf(thumbnail) + mediaFiles
+        val progressCallbacks = createMultipartProgressCallbacks(allFiles, onProgress)
         return apiService.addReel(
             token = token,
             assetType = MultipartUtils.text(assetType),
             caption = MultipartUtils.text(caption),
-            thumbnail = MultipartUtils.mediaPart(thumbnail, "thumbnail"),
-            media = mediaFiles.map { MultipartUtils.mediaPart(it, onProgress = onProgress) }
+            thumbnail = MultipartUtils.mediaPart(
+                thumbnail, "thumbnail", progressCallbacks.getOrNull(0)
+            ),
+            media = mediaFiles.mapIndexed { index, file ->
+                MultipartUtils.mediaPart(file, onProgress = progressCallbacks[index + 1])
+            }
         )
     }
 
@@ -181,8 +193,37 @@ class ApiRepository {
             token = token,
             assetType = MultipartUtils.text(assetType),
             caption = MultipartUtils.text(caption),
-            media = mediaFiles.map { MultipartUtils.mediaPart(it, onProgress = onProgress) }
+            media = mediaFiles.mapIndexed { index, file ->
+                MultipartUtils.mediaPart(
+                    file,
+                    onProgress = createMultipartProgressCallbacks(mediaFiles, onProgress)[index]
+                )
+            }
         )
+    }
+
+    /**
+     * Combines per-file OkHttp write progress into one monotonic byte counter.
+     * The thumbnail is included for Post/Reel so the UI never jumps backwards
+     * when the request moves from one multipart file part to the next.
+     */
+    private fun createMultipartProgressCallbacks(
+        files: List<File>,
+        onProgress: ((Long, Long) -> Unit)?
+    ): List<((Long, Long) -> Unit)?> {
+        if (onProgress == null) return List(files.size) { null }
+        val lastWritten = LongArray(files.size)
+        val totalBytes = files.sumOf { it.length() }.coerceAtLeast(1L)
+        val lock = Any()
+        return files.indices.map { index ->
+            { written: Long, _: Long ->
+                val aggregateWritten = synchronized(lock) {
+                    lastWritten[index] = maxOf(lastWritten[index], written.coerceAtLeast(0L))
+                    lastWritten.sum().coerceAtMost(totalBytes)
+                }
+                onProgress(aggregateWritten, totalBytes)
+            }
+        }
     }
 
     suspend fun storySeenApi(token: String, request: StorySeen) = service.storySeen(token, request)
