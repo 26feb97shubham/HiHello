@@ -35,6 +35,7 @@ object PersistentMediaUploadManager {
         postHeightSize: Int
     ): UUID = withContext(Dispatchers.IO) {
         require(mediaFiles.isNotEmpty()) { "No media selected for upload" }
+        mediaFiles.forEach(MediaUploadLimits::requireFileWithinLimit)
         val appContext = context.applicationContext
         val jobId = UUID.randomUUID()
         val jobDirectory = createJobDirectory(appContext, jobId)
@@ -75,6 +76,7 @@ object PersistentMediaUploadManager {
         postHeightSize: Int
     ): UUID = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
+        MediaUploadLimits.requireUriWithinLimit(appContext, sourceUri)
         val jobId = UUID.randomUUID()
         val jobDirectory = createJobDirectory(appContext, jobId)
         try {
@@ -127,6 +129,7 @@ object PersistentMediaUploadManager {
         trimEndMs: Long = -1L
     ): UUID = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
+        MediaUploadLimits.requireUriWithinLimit(appContext, sourceUri)
         val jobId = UUID.randomUUID()
         val jobDirectory = createJobDirectory(appContext, jobId)
         try {
