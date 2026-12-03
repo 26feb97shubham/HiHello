@@ -967,11 +967,24 @@ class AddReelFragment : Fragment() {
 
         if (shouldReturnHome) {
             val navController = findNavController()
-            val returnedToHome = navController.popBackStack(R.id.homeNewFragment, false)
-            if (!returnedToHome) {
-                val homeActivity = activity as? HomeActivity
-                if (homeActivity != null) homeActivity.popBackToHome()
-                else navController.navigate(R.id.homeNewFragment)
+            // Navigate with zero-duration transitions so the editor is not kept
+            // visually on screen while Navigation runs its default pop animation.
+            navController.navigate(
+                R.id.homeNewFragment,
+                null,
+                androidx.navigation.NavOptions.Builder()
+                    .setLaunchSingleTop(true)
+                    .setRestoreState(true)
+                    .setPopUpTo(R.id.homeNewFragment, inclusive = false, saveState = true)
+                    .setEnterAnim(0)
+                    .setExitAnim(0)
+                    .setPopEnterAnim(0)
+                    .setPopExitAnim(0)
+                    .build()
+            )
+            (activity as? HomeActivity)?.let {
+                it.updateBottomBarState(R.id.homeNewFragment)
+                it.showBottomElements()
             }
 
             // Wait for Home's first frame before reading/capturing editor content.
