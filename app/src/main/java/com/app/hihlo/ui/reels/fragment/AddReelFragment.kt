@@ -957,13 +957,46 @@ class AddReelFragment : Fragment() {
      * expensive preparation/upload work on the process-scoped worker, then return
      * Home. No delayed callback is allowed to touch this Fragment after navigation.
      */
+    /**
+     * Make Home visible before doing any editor bitmap work. The editor Views are
+     * retained by the captured binding until the next Home frame; preparation then
+     * runs as a deferred handoff and the actual conversion/network work stays in IO.
+     */
     private fun enqueueSelectedMediaAndReturnHome() {
         if (isUploadEnqueued) return
 
         val appContext = requireContext().applicationContext
-        val homeActivity = activity as? HomeActivity
+        val uploadViewModel = viewModel
+        val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
+        isUploadEnqueued = true
+
+        if (shouldReturnHome) {
+            val navController = findNavController()
+            val returnedToHome = navController.popBackStack(R.id.homeNewFragment, false)
+            if (!returnedToHome) {
+                val homeActivity = activity as? HomeActivity
+                if (homeActivity != null) homeActivity.popBackToHome()
+                else navController.navigate(R.id.homeNewFragment)
+            }
+
+            // Wait for Home's first frame before reading/capturing editor content.
+            // This prevents crop/overlay bitmap work from delaying the navigation.
+            uploadViewModel.enqueueAfterHomeFrame {
+                prepareSelectedMediaAndEnqueue(appContext, uploadViewModel)
+            }
+        } else {
+            prepareSelectedMediaAndEnqueue(appContext, uploadViewModel)
+        }
+    }
+
+    private fun prepareSelectedMediaAndEnqueue(
+        appContext: android.content.Context,
+        uploadViewModel: AddReelViewModel
+    ) {
+        // Keep the Activity ViewModel alive after the editor Fragment is removed.
+        val viewModel = uploadViewModel
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
-            requireContext(), LOGIN_DATA
+            appContext, LOGIN_DATA
         )?.payload?.authToken.orEmpty()
         val uploadType = when (UserPreference.selectedMediaToUpload) {
             "status", "story" -> "status"
@@ -1209,7 +1242,7 @@ class AddReelFragment : Fragment() {
             binding.uploadButton.isEnabled = true
             binding.uploadButton.text = "Upload"
             Toast.makeText(
-                requireContext(),
+                appContext,
                 error.localizedMessage ?: "Unable to start upload. Please try again.",
                 Toast.LENGTH_LONG
             ).show()
