@@ -953,11 +953,6 @@ class AddReelFragment : Fragment() {
     private var isUploadEnqueued = false
 
     /**
-     * Snapshot only the editor state that must be read from Views, enqueue all
-     * expensive preparation/upload work on the process-scoped worker, then return
-     * Home. No delayed callback is allowed to touch this Fragment after navigation.
-     */
-    /**
      * Make Home visible before doing any editor bitmap work. The editor Views are
      * retained by the captured binding until the next Home frame; preparation then
      * runs as a deferred handoff and the actual conversion/network work stays in IO.
@@ -1005,19 +1000,15 @@ class AddReelFragment : Fragment() {
         }
         val captionText = binding.caption.text?.toString().orEmpty()
         val mediaList = UserPreference.selectedMediaList.toList()
-        val shouldReturnHome = UserPreference.mediaUploadSource != "profile"
-
-        // Build a no-View upload task first. Only lightweight editor snapshots are
-        // captured here; conversion, rendering, file copying and network work start
-        // after Home has been restored and had a chance to draw its first frame.
+        // The Home destination has already rendered before this method is called.
+        // Preserve the editor Views until their lightweight render snapshot is captured;
+        // all media encoding and network work remains in the process-scoped IO pipeline.
         var startBackgroundUpload: (() -> Unit)? = null
 
         try {
             check(token != "Bearer " && token.isNotBlank()) {
                 "Your session has expired. Please log in again."
             }
-            isUploadEnqueued = true
-
             when {
                 mediaList.size > 1 -> {
                     val preparedFiles = preparedMultiPhotoFiles.toList()
