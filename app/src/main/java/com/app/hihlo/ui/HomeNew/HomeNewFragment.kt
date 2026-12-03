@@ -1,5 +1,7 @@
 package com.app.hihlo.ui.HomeNew
 
+import com.app.hihlo.ui.profile.view_model.GetProfileViewModel
+
 //import com.app.hihlo.model.reel.response.Payload
 import CommentPrefs
 import android.app.Activity.RESULT_OK
@@ -105,6 +107,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
     private var isMediaUploaded: Int = -1
     private val viewModel: HomeViewModel by activityViewModels()
     private val viewModel2: UserPostListViewModel by viewModels()
+    private val profileViewModel: GetProfileViewModel by activityViewModels()
+    private var deletingPostId: String? = null
     private val addReelViewModel: AddReelViewModel by activityViewModels()
     private lateinit var postAdapter: PostsAdapter
     private lateinit var storiesHeaderAdapter: StoriesHeaderAdapter
@@ -1234,6 +1238,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         showCustomDialogWithBinding(
             requireContext(), "Are you sure you want to delete this post?",
             onYes = {
+                deletingPostId = postId
                 viewModel2.hitDeletePostDataApi(
                     token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
                         requireContext(),
@@ -1762,6 +1767,9 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                     Log.e("TAG", "delete post success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
+                            // Keep My Profile in sync with the deleted post.
+                            profileViewModel.onMyPostDeleted(deletingPostId?.toIntOrNull())
+                            deletingPostId = null
                             //findNavController().popBackStack()
                         } else {
                             //Toast.makeText(requireContext(), it.data.message, Toast.LENGTH_SHORT).show()

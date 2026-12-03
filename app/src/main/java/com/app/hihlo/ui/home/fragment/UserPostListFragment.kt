@@ -48,6 +48,7 @@ import com.app.hihlo.ui.chat.bottom_sheet.SendCoinsBottomSheetFragment
 import com.app.hihlo.ui.home.adapter.AdapterUserPostList
 import com.app.hihlo.ui.home.view_model.HomeViewModel
 import com.app.hihlo.ui.home.view_model.UserPostListViewModel
+import com.app.hihlo.ui.profile.view_model.GetProfileViewModel
 import com.app.hihlo.ui.reels.bottom_sheet.BlockFlagBottomSheet
 import com.app.hihlo.ui.reels.bottom_sheet.CommentReelBottomSheet
 import com.app.hihlo.ui.reels.view_model.ReelsViewModel
@@ -74,6 +75,8 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
     private val viewModel: UserPostListViewModel by viewModels()
     private val viewModel2: UserPostListViewModel by viewModels()
     private val homeViewModel: HomeViewModel by activityViewModels()
+    private val profileViewModel: GetProfileViewModel by activityViewModels()
+    private var deletingPostId: String? = null
     var isCommentPosted = false
     lateinit var commentsBottomSheetFragment: CommentReelBottomSheet
     val args: UserPostListFragmentArgs by navArgs()
@@ -533,6 +536,9 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
                     Log.e("TAG", "delete post success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
+                            // Tell My Profile the post is gone so it drops it and reloads.
+                            profileViewModel.onMyPostDeleted(deletingPostId?.toIntOrNull())
+                            deletingPostId = null
                             findNavController().popBackStack()
                         }
                     }
@@ -1095,6 +1101,7 @@ class UserPostListFragment : BaseFragment<FragmentUserPostListBinding>() {
             btnYes = "Delete",
             btnNo = "Cancel",
             onYes = {
+                deletingPostId = postId
                 viewModel.hitDeletePostDataApi(
                     token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
                         requireContext(),
