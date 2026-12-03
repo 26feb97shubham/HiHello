@@ -1075,7 +1075,9 @@ class AddReelFragment : Fragment() {
                     val hasOverlays = binding.overlayContainer.childCount > 0 ||
                         activeColorFilter != null || hasTransformations
 
-                    if (uploadType == "post" || hasOverlays) {
+                    if (hasOverlays) {
+                        // Plain videos need no editor re-rendering. Send the original URI
+                        // through the background normalizer so Home can return immediately.
                         // Snapshot overlay and player transforms while the editor
                         // still exists; the expensive Media3 render is deferred until Home.
                         val ratio = when (selectedRatioIndex) {
@@ -1158,12 +1160,19 @@ class AddReelFragment : Fragment() {
                 "Unable to prepare the selected media for upload."
             }
 
-            if (shouldReturnHome && homeActivity != null) {
-                // Navigate first. The first-frame callback starts the process-scoped
-                // task only after Home is back on screen; it holds no Fragment Views.
-                homeActivity.popBackToHome()
-                // Reuse the process-scoped coroutine handoff so editor teardown cannot
-                // cancel the enqueue action and Home gets its next display frame first.
+            if (shouldReturnHome) {
+                // Remove the editor from the navigation stack before conversion/upload.
+                // Prefer the explicit Home destination, with an Activity fallback only
+                // if the current navigation stack is in an unexpected state.
+                val navController = findNavController()
+                val returnedToHome = navController.popBackStack(R.id.homeNewFragment, false)
+                if (!returnedToHome) {
+                    if (homeActivity != null) homeActivity.popBackToHome()
+                    else navController.navigate(R.id.homeNewFragment)
+                }
+
+                // This process-scoped handoff survives editor teardown and starts work
+                // only after Home has had its next display frame.
                 viewModel.enqueueAfterHomeFrame(uploadTask)
             } else {
                 // Profile-origin uploads stay on Profile and use the existing flow.
