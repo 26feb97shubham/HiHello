@@ -116,6 +116,7 @@ class PlayStatusActivity : AppCompatActivity() {
 
     private var isPaused = false
     private var isSinglePlayMode = false
+    private var isDeletingStory = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -286,10 +287,14 @@ class PlayStatusActivity : AppCompatActivity() {
         }
 
         binding.deleteButton.setOnClickListener {
+            if (isDeletingStory) return@setOnClickListener
+            // Capture the Story now: the viewer can move on before the dialog is answered.
+            val storyToDelete = getCurrentStory()
+            val storyOwnerId = getCurrentUser().user_id
             pauseStory()
             CommonUtils.showCustomDialogWithBinding(
                 this, "Delete Story",
-                onYes = { getDelete(getCurrentStory().id) },
+                onYes = { getDelete(storyToDelete.id, storyOwnerId) },
                 onNo = { resumeStory() }
             )
         }
@@ -1355,53 +1360,105 @@ class PlayStatusActivity : AppCompatActivity() {
         }
     }
 
-    private fun getDelete(storyId: Int) {
+    private fun getDelete(storyId: Int, ownerUserId: Int) {
+        // Ignore a second tap while the first delete request is still running.
+        if (isDeletingStory) return
+        isDeletingStory = true
+        binding.deleteButton.isEnabled = false
         lifecycleScope.launch {
-            try {
+            val response = try {
                 val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(
                     this@PlayStatusActivity, LOGIN_DATA
                 )?.payload?.authToken
-                val response = RetrofitBuilder.apiService.deleteStory(
+                RetrofitBuilder.apiService.deleteStory(
                     token,
                     StoryDeleteRequest(storyId = storyId.toString())
                 )
-                if (response.status == 1) {
-                    RTVariable.IS_STATUS_DELETED = true
-                    val currentUser = getCurrentUser()
-                    if (currentStoryIndex in currentUser.stories.indices) {
-                        currentUser.stories.removeAt(currentStoryIndex)
-
-                        // agar user ki sari stories delete ho gayi
-                        if (currentUser.stories.isEmpty()) {
-                            userStoryList.removeAt(currentUserIndex)
-
-                            // agar sare users khatam
-                            if (userStoryList.isEmpty()) {
-                                finish()
-                            }
-
-                            // last user delete hua ho to previous valid index
-                            if (currentUserIndex >= userStoryList.size) {
-                                currentUserIndex = userStoryList.lastIndex
-                            }
-                            currentStoryIndex = 0
-                        }
-                        setStory()
-                    }
-                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.e("StoryViewer", "delete-story failed for story $storyId", e)
+                null
             }
+            isDeletingStory = false
+            binding.deleteButton.isEnabled = true
+
+            if (response == null) {
+                // The request never reached the server or its reply could not be read.
+                // This used to fail silently, so the Story simply stayed on screen.
+                Toast.makeText(
+                    this@PlayStatusActivity,
+                    "Couldn't delete the story. Please check your connection and try again.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                resumeStory()
+                return@launch
+            }
+            if (response.status != 1) {
+                val serverMessage: String? = response.message
+                android.util.Log.e(
+                    "StoryViewer",
+                    "delete-story rejected for story $storyId: status=${response.status} code=${response.code} message=$serverMessage"
+                )
+                Toast.makeText(
+                    this@PlayStatusActivity,
+                    serverMessage?.takeIf { it.isNotBlank() } ?: "Couldn't delete the story.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                resumeStory()
+                return@launch
+            }
+            onStoryDeleted(storyId, ownerUserId)
         }
     }
 
-    private fun setStory() {
-        val user = getCurrentUser()
-        if (currentStoryIndex >= user.stories.size) {
-            moveToNextUser()
-        } else {
-            playCurrentStory()
+    /** Removes the deleted Story everywhere the app holds it and moves the viewer on. */
+    private fun onStoryDeleted(storyId: Int, ownerUserId: Int) {
+        // Home reloads its stories row when it sees this flag.
+        RTVariable.IS_STATUS_DELETED = true
+        // Update the shared stories list now, so a viewer opened before Home finishes its
+        // reload (for example from Reels) does not show the deleted Story again.
+        RTVariable.statusListGlobal = RTVariable.statusListGlobal.map { storyUser ->
+            if (storyUser.user_id != ownerUserId) {
+                storyUser
+            } else {
+                val stories: List<Story>? = storyUser.stories
+                val remaining = ArrayList(stories.orEmpty().filter { it.id != storyId })
+                storyUser.copy(stories = remaining, isStoriesUploaded = remaining.isNotEmpty())
+            }
         }
+        Toast.makeText(this, "Story deleted", Toast.LENGTH_SHORT).show()
+
+        val userIndex = userStoryList.indexOfFirst { it.user_id == ownerUserId }
+        if (userIndex < 0) {
+            finish()
+            return
+        }
+        val owner = userStoryList[userIndex]
+        val deletedIndex = owner.stories.indexOfFirst { it.id == storyId }
+        if (deletedIndex >= 0) owner.stories.removeAt(deletedIndex)
+
+        // The delete dialog paused the viewer. Clear that state so the next Story's
+        // timer and video actually run (they stop at once while isPaused is true).
+        isPaused = false
+        isHoldPause = false
+        binding.blurBackground.isVisible = false
+
+        if (owner.stories.isEmpty()) {
+            userStoryList.removeAt(userIndex)
+            if (isSinglePlayMode || userStoryList.isEmpty()) {
+                finish()
+                return
+            }
+            // Like Instagram, continue with the next person's stories.
+            currentUserIndex = userIndex
+            currentStoryIndex = 0
+        } else if (userIndex == currentUserIndex && deletedIndex in 0 until currentStoryIndex) {
+            currentStoryIndex--
+        }
+        // playCurrentStory() moves to the next user, or closes the viewer, when the
+        // index is past the end of the list.
+        playCurrentStory()
     }
 
     private fun openSideOptionsPopup(view: View) {
