@@ -19,7 +19,11 @@ class TokenInterceptor : Interceptor {
         val request = chain.request()
         val response = chain.proceed(request)
 
-        if (response.code == 404||response.code == 402 || response.code==400|| response.code==403) {
+        // Swipe-to-delete on the notification screen handles its own errors (it restores the row),
+        // so don't show the raw server message ("not available or already deleted") on top of it.
+        val handlesOwnErrors = request.url.encodedPath.endsWith("notification-delete")
+
+        if (!handlesOwnErrors && (response.code == 404||response.code == 402 || response.code==400|| response.code==403)) {
             val responseBody = response.peekBody(Long.MAX_VALUE)
             val rawJson = responseBody.string()
 
