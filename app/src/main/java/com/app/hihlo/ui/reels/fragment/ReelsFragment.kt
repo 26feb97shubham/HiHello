@@ -172,8 +172,11 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         }
     }
     private fun Reel.mediaUrl(): String =
-        if (assetType == "I") assetUrl
-        else playback_url?.trim().orEmpty()
+        if (assetType.equals("I", ignoreCase = true) || assetType.equals("image", ignoreCase = true)) {
+            assetUrl.trim()
+        } else {
+            playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: assetUrl.trim()
+        }
 
     private fun startProgressUpdates() {
         progressHandler.removeCallbacks(progressUpdateRunnable)
@@ -270,7 +273,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                 currentReelsList.map { reel ->
                     com.app.hihlo.model.home.response.Post(
                         asset_type = "V",
-                        playback_url = reel.playback_url
+                        playback_url = reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
                     )
                 },
                 pageSize = currentReelsList.size
@@ -1018,7 +1021,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                     currentReelsList.drop(position + 2).take(1).map { nextReel ->
                         com.app.hihlo.model.home.response.Post(
                             asset_type = "V",
-                            playback_url = nextReel.playback_url
+                            playback_url = nextReel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: nextReel.assetUrl.trim()
                         )
                     },
                     pageSize = 1
@@ -1330,12 +1333,22 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
     /** Playable URL for the pool (null for image reels / blank URL). Same normalisation as before. */
     private fun reelVideoUrl(index: Int): String? {
         val reel = currentReelsList.getOrNull(index) ?: return null
-        if (reel.assetType == "I") return null
-        val url = reel.playback_url?.trim().orEmpty()
-        if (url.isBlank()) return null
+        if (reel.assetType.equals("I", ignoreCase = true) ||
+            reel.assetType.equals("image", ignoreCase = true)
+        ) return null
+
+        // Prefer the CDN playback URL, but support API records that only include asset_url.
+        val url = sequenceOf(reel.playback_url, reel.assetUrl)
+            .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+            .firstOrNull()
+            ?: return null
+
         return when {
-            url.startsWith("http://") || url.startsWith("https://") -> url
-            url.startsWith("file://") || url.startsWith("content://") || url.startsWith("/") -> url
+            url.startsWith("http://", ignoreCase = true) ||
+                url.startsWith("https://", ignoreCase = true) -> url
+            url.startsWith("file://", ignoreCase = true) ||
+                url.startsWith("content://", ignoreCase = true) ||
+                url.startsWith("/") -> url
             else -> "https://$url"
         }
     }
@@ -1582,7 +1595,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                 newReels.map { reel ->
                                     com.app.hihlo.model.home.response.Post(
                                         asset_type = "V",
-                                        playback_url = reel.playback_url
+                                        playback_url = reel.playback_url?.trim()?.takeIf { it.isNotEmpty() } ?: reel.assetUrl.trim()
                                     )
                                 },
                                 pageSize = newReels.size
