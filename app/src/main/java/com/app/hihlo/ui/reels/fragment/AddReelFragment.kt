@@ -1009,7 +1009,33 @@ class AddReelFragment : Fragment() {
 
                 UserPreference.selectedMediaType == "I" -> {
                     val imageView = binding.selectedImageView
-                    if (imageView.width > 0 && imageView.height > 0) {
+                    val hasImageEdits = binding.overlayContainer.childCount > 0 ||
+                        activeColorFilter != null ||
+                        activeColorMatrix != null ||
+                        kotlin.math.abs(imageView.scaleX - 1f) > 0.01f ||
+                        kotlin.math.abs(imageView.scaleY - 1f) > 0.01f ||
+                        kotlin.math.abs(imageView.rotation) > 0.5f ||
+                        kotlin.math.abs(imageView.translationX) > 1f ||
+                        kotlin.math.abs(imageView.translationY) > 1f
+
+                    if (!hasImageEdits) {
+                        // Fast path: do not decode/crop/draw a bitmap on the Upload click.
+                        // The original content URI is copied, normalized and uploaded by
+                        // the process-scoped IO worker after Home has been restored.
+                        val sourceUri = UserPreference.seletedUri
+                        val cropRatioSnapshot = UserPreference.selectedCropRatio
+                        startBackgroundUpload = {
+                            viewModel.enqueueBackgroundUriUpload(
+                                context = appContext,
+                                sourceUri = sourceUri,
+                                token = token,
+                                uploadType = uploadType,
+                                assetType = "I",
+                                caption = captionText,
+                                postHeightSize = cropRatioSnapshot
+                            )
+                        }
+                    } else if (imageView.width > 0 && imageView.height > 0) {
                         // Capture the exact editor composition before its Views are
                         // destroyed; bitmap composition and encoding remain background work.
                         val sourceBitmap = imageView.getCroppedBitmap()
