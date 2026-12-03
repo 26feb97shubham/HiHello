@@ -169,10 +169,11 @@ class UploadStatusFragment : BaseFragment<FragmentUploadStatusBinding>() {
 
         // Close the upload screen first so the user lands on Home before the
         // background upload pipeline is even enqueued.
-        uploadActivity?.apply {
-            setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
-            finish()
-        }
+        // Finish the media Activity directly so Story conversion never keeps its
+        // preview/editor screen in front of Home, even if the concrete Activity
+        // reference is not the expected UploadStatusActivity subclass.
+        activity?.setResult(RESULT_OK, Intent().putExtra("statusUploaded", "true"))
+        activity?.finish()
 
         // Use the same process-scoped coroutine handoff as Post/Reel uploads.
         // It waits for Home's next display frame without a timing-based Handler delay.
