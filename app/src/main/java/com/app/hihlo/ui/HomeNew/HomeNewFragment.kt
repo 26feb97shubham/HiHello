@@ -152,6 +152,8 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
         binding.swipeRefresh.finishRefresh()
 
         setObserver()
+        // Show only the live percentage over the profile photo. Conversion and upload
+        // progress use the same process-wide value; no progress ring/bar is displayed.
         addReelViewModel.getHomeUploadProgress().observe(viewLifecycleOwner) { progress ->
             storiesHeaderAdapter.updateUploadProgress(progress)
         }
