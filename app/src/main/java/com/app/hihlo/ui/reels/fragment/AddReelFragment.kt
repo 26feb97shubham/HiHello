@@ -1162,9 +1162,9 @@ class AddReelFragment : Fragment() {
                 // Navigate first. The first-frame callback starts the process-scoped
                 // task only after Home is back on screen; it holds no Fragment Views.
                 homeActivity.popBackToHome()
-                homeActivity.window.decorView.postOnAnimation {
-                    uploadTask.invoke()
-                }
+                // Reuse the process-scoped coroutine handoff so editor teardown cannot
+                // cancel the enqueue action and Home gets its next display frame first.
+                viewModel.enqueueAfterHomeFrame(uploadTask)
             } else {
                 // Profile-origin uploads stay on Profile and use the existing flow.
                 uploadTask.invoke()
