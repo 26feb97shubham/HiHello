@@ -65,8 +65,8 @@ Code changes only; nothing was built or measured (same limits as above).
 ### Device test steps
 
 1. Install a debug build on a mid/low-end phone (e.g. a Galaxy A-series) and on a Pixel-class phone.
-2. Cold start: `adb shell am force-stop com.app.hihlo`, then `adb shell am start -W -n com.app.hihlo/.MainActivity` (launcher activity). Note `TotalTime`, and time until the first post and the stories row show.
-3. Scroll smoothness: `adb shell dumpsys gfxinfo com.app.hihlo reset`, fling the Home feed down for 30 posts and back, then `adb shell dumpsys gfxinfo com.app.hihlo` and compare "Janky frames" and the 90th/95th percentile with the previous build.
+2. Cold start: `adb shell am force-stop <pkg>`, then `adb shell am start -W -n <pkg>/com.app.hihlo.ui.main.MainActivity`, where `<pkg>` is `com.app.hihlo` (s3) or `com.app.hihlo.bunny` (bunny). Note `TotalTime`, and time until the first post and the stories row show.
+3. Scroll smoothness: `adb shell dumpsys gfxinfo <pkg> reset`, fling the Home feed down for 30 posts and back, then `adb shell dumpsys gfxinfo <pkg>` and compare "Janky frames" and the 90th/95th percentile with the previous build.
 4. Images: on a throttled network (Developer options or a slow Wi-Fi), scroll at reading speed. The next photo should already be sharp when it enters the screen, with no logo placeholder flash.
 5. Like, comment and follow on a photo, a carousel (swipe to page 2 first) and a playing video: the media must not flicker, reload, jump back to page 1 or restart.
 6. Stories: open Home and check the stories row appears together with the first post. View a story and come back: only the viewed ring turns grey, the other avatars do not blink.
