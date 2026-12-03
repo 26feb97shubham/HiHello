@@ -34,6 +34,7 @@ class AddPhoneNumberViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     addPhoneNumberLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -62,6 +63,7 @@ class AddPhoneNumberViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     verifyPhoneOtpLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -89,6 +91,7 @@ class AddPhoneNumberViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     userToCreatorLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

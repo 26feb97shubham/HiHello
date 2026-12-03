@@ -345,12 +345,9 @@ MessageAdapter(
                 MediaType.DOCUMENT.name ->{
                     binding.videoIcon.isVisible=false
                     binding.mediaImage.scaleType = ImageView.ScaleType.FIT_CENTER
-                    var mimeType = ""
-                    getMimeType(message.message ?: ""){
-                        if (it != null) {
-                            mimeType = it
-                        }
-                    }
+                    // The MIME lookup used to run here on every bind and fire a network HEAD
+                    // request whose result was never used (HH-018). Call getMimeType() again
+                    // when the file icon below is re-enabled.
 //                    Glide.with(binding.root.context).load(Utils.getFileIcon(mimeType)).into(binding.mediaImage)
                 }
             }
@@ -399,12 +396,9 @@ MessageAdapter(
                 MediaType.DOCUMENT.name ->{
                     binding.videoIcon.isVisible=false
                     binding.mediaImage.scaleType = ImageView.ScaleType.FIT_CENTER
-                    var mimeType = ""
-                    getMimeType(message.message ?: ""){
-                        if (it != null) {
-                            mimeType = it
-                        }
-                    }
+                    // The MIME lookup used to run here on every bind and fire a network HEAD
+                    // request whose result was never used (HH-018). Call getMimeType() again
+                    // when the file icon below is re-enabled.
 //                    Glide.with(binding.root.context).load(Utils.getFileIcon(mimeType)).into(binding.mediaImage)
                 }
             }
@@ -607,15 +601,14 @@ MessageAdapter(
 
     private fun fetchMimeTypeFromHeader(url: String, callback: (String?) -> Unit) {
         val request = Request.Builder().url(url).head().build()
-        val client = OkHttpClient()
-
-        client.newCall(request).enqueue(object : Callback {
+        // Shared client (one connection/thread pool) and the response is always closed (HH-018).
+        com.app.hihlo.network_call.RetrofitBuilder.baseClient.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 callback(null)
             }
 
             override fun onResponse(call: Call, response: Response) {
-                val contentType = response.header("Content-Type")
+                val contentType = response.use { it.header("Content-Type") }
                 callback(contentType)
             }
         })

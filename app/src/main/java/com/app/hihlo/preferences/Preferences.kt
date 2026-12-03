@@ -7,6 +7,16 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
 object Preferences {
+    /**
+     * Callers often pass `requireContext()`/`activity` from callbacks that can run after the
+     * screen is gone. Preferences only need the application context, so fall back to it
+     * instead of crashing on `context!!` (HH-030).
+     */
+    fun contextOrApp(context: Context?): Context =
+        requireNotNull(context ?: com.app.hihlo.HiHloApplication.appContext) {
+            "Preferences used before the Application was created"
+        }
+
     fun getSharedPreferences(context: Context): SharedPreferences {
         return context.getSharedPreferences(TAG, Context.MODE_PRIVATE)
     }
@@ -29,14 +39,14 @@ object Preferences {
         editor.apply() // Apply changes
     }
     inline fun <reified T> setCustomModelPreference(context: Context?, key: String?, value: T?) {
-        val settings = getSharedPreferences(context!!)
+        val settings = getSharedPreferences(contextOrApp(context))
         val editor = settings.edit()
         val jsonString = Gson().toJson(value)
         editor.putString(key, jsonString)
         editor.apply()
     }
     inline fun <reified T> getCustomModelPreference(context: Context?, key: String?): T? {
-        val settings = getSharedPreferences(context!!)
+        val settings = getSharedPreferences(contextOrApp(context))
         val jsonString = settings.getString(key, null)
         return if (jsonString.isNullOrEmpty()) {
             null
@@ -46,7 +56,7 @@ object Preferences {
     }
 
     fun setStringPreference(context: Context?, key: String?, value: String?) {
-        val settings: SharedPreferences = getSharedPreferences(context!!)
+        val settings: SharedPreferences = getSharedPreferences(contextOrApp(context))
         val editor = settings.edit()
         editor.putString(key, value)
         editor.commit()
@@ -54,12 +64,12 @@ object Preferences {
 
 
     fun getStringPreference(context: Context?, key: String?): String? {
-        val pref: SharedPreferences = getSharedPreferences(context!!)
+        val pref: SharedPreferences = getSharedPreferences(contextOrApp(context))
         return pref.getString(key, "")
     }
 
     fun setStringListPreference(context: Context?, key: String?, value: MutableList<String>?) {
-        val settings: SharedPreferences = getSharedPreferences(context!!)
+        val settings: SharedPreferences = getSharedPreferences(contextOrApp(context))
         val editor = settings.edit()
 
         // Convert the list of strings to a JSON string
@@ -71,7 +81,7 @@ object Preferences {
 
 
     fun getStringListPreference(context: Context?, key: String?): MutableList<String>? {
-        val pref: SharedPreferences = getSharedPreferences(context!!)
+        val pref: SharedPreferences = getSharedPreferences(contextOrApp(context))
         val jsonString = pref.getString(key, null)
 
         // Convert the JSON string back to a list of strings

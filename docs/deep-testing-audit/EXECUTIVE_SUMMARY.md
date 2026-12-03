@@ -51,6 +51,8 @@ The three critical items:
 
 Full plan with effort estimates: [RECOMMENDED_FIX_PLAN.md](RECOMMENDED_FIX_PLAN.md). Every issue with file, method, root cause, steps and regression test: [BUG_REGISTER.md](BUG_REGISTER.md).
 
+Fix status after the fix pass (all unverified on a device): [FIX_STATUS.md](FIX_STATUS.md).
+
 ## Documents
 
 | Document | Contents |
@@ -66,4 +68,5 @@ Full plan with effort estimates: [RECOMMENDED_FIX_PLAN.md](RECOMMENDED_FIX_PLAN.
 | [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) | Existing coverage and proposed tests |
 | [BUG_REGISTER.md](BUG_REGISTER.md) | All 46 issues |
 | [RECOMMENDED_FIX_PLAN.md](RECOMMENDED_FIX_PLAN.md) | Phased remediation |
+| [FIX_STATUS.md](FIX_STATUS.md) | What was fixed in code, what is partial or deferred, device checks, backend to-do |
 | [TEST_EXECUTION_EVIDENCE.md](TEST_EXECUTION_EVIDENCE.md) | What ran and what did not |

@@ -16,11 +16,11 @@ private constructor(val context: Context) {
         @SuppressLint("StaticFieldLeak")
         private var instance: SharedPreferenceUtil? = null
 
+        @Synchronized
         fun getInstance(ctx: Context): SharedPreferenceUtil {
-            if (instance == null) {
-                instance = SharedPreferenceUtil(ctx)
-            }
-            return instance!!
+            // Keep the Application context only; storing the caller (often an Activity)
+            // in this singleton leaked that Activity for the process lifetime (HH-014).
+            return instance ?: SharedPreferenceUtil(ctx.applicationContext).also { instance = it }
         }
     }
 

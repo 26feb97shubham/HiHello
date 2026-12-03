@@ -48,6 +48,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deletePostLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -76,6 +77,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getCoinDetailsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -104,6 +106,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getSendGiftLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -133,6 +136,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getReelsLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -164,6 +168,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getReelCommentsLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -192,6 +197,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     postCommentLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -220,6 +226,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     replyToCommentLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -248,6 +255,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     likeReelLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -276,6 +284,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     generateAgoraTokenLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -304,6 +313,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     followUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -333,6 +343,7 @@ class ReelsViewModel:ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     unfollowUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

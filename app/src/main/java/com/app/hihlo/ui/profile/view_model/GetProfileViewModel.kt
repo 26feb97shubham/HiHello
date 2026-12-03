@@ -35,6 +35,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getPushNotificationLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -60,6 +61,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     setPushNotificationLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -125,6 +127,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     profileLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -146,6 +149,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     userToCreatorStatusLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -167,6 +171,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     updateCoinsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -195,6 +200,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     otherUserProfileLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -224,6 +230,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     followUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -251,6 +258,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     unfollowUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -281,6 +289,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     updateOnlineStatusLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -309,6 +318,7 @@ class GetProfileViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getCoinDetailsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

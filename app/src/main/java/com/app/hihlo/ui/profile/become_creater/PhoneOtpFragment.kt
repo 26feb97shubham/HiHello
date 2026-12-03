@@ -154,7 +154,6 @@ class PhoneOtpFragment : Fragment() {
             when (it.status) {
                 Status.SUCCESS -> {
                     ProcessDialog.dismissDialog(true)
-                    Log.e("TAG", "otp fragment success: ${Gson().toJson(it)}")
                     if (it.data?.status==1){
                         Toast.makeText(requireContext(), it.data.message, Toast.LENGTH_SHORT).show()
 //                        uploadMedia()

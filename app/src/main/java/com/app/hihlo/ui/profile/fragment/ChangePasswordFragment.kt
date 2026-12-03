@@ -29,7 +29,7 @@ class ChangePasswordFragment :
     }
 
     private fun observer() {
-        mViewModel.changePasswordResponse.observe(this) {
+        mViewModel.changePasswordResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 findNavController().popBackStack()

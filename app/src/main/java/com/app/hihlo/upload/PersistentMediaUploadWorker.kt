@@ -59,7 +59,12 @@ class PersistentMediaUploadWorker(
         val mediaUris = inputData.getStringArray(KEY_MEDIA_URIS)?.toList().orEmpty()
         val uploadType = inputData.getString(KEY_UPLOAD_TYPE) ?: return Result.failure()
         val assetType = inputData.getString(KEY_ASSET_TYPE) ?: return Result.failure()
-        val caption = inputData.getString(KEY_CAPTION).orEmpty()
+        // Long captions are stored in a file so the WorkManager input stays under its 10 KB limit (HH-041).
+        val caption = inputData.getString(KEY_CAPTION_PATH)
+            ?.let(::File)
+            ?.takeIf { it.isFile }
+            ?.readText()
+            ?: inputData.getString(KEY_CAPTION).orEmpty()
         val postHeight = inputData.getInt(KEY_POST_HEIGHT, 1)
         val thumbnailPath = inputData.getString(KEY_THUMBNAIL_PATH)
 
@@ -72,10 +77,23 @@ class PersistentMediaUploadWorker(
         }
 
         return try {
-            setForeground(createForegroundInfo())
-            val tokenValue = Preferences.getCustomModelPreference<LoginResponse>(
+            try {
+                setForeground(createForegroundInfo())
+            } catch (foregroundRefused: IllegalStateException) {
+                // Android 12+ refuses foreground starts while the app is in the background
+                // (ForegroundServiceStartNotAllowedException). The upload can still run as
+                // ordinary background work, so this must not discard the staged media (HH-006).
+                android.util.Log.w(TAG, "Upload continuing without foreground notification", foregroundRefused)
+            }
+            val session = Preferences.getCustomModelPreference<LoginResponse>(
                 applicationContext, LOGIN_DATA
-            )?.payload?.authToken
+            )?.payload
+            val ownerUserId = inputData.getInt(KEY_USER_ID, NO_USER_ID)
+            if (ownerUserId != NO_USER_ID && session?.userId != ownerUserId) {
+                // The job was created by another account; never publish it as the current one (HH-008).
+                return permanentFailure(jobDirectory, "Upload cancelled because the account changed")
+            }
+            val tokenValue = session?.authToken
                 ?: return permanentFailure(jobDirectory, "Please sign in again")
             val token = "Bearer " + tokenValue.removePrefix("Bearer ").trim()
 
@@ -203,24 +221,29 @@ class PersistentMediaUploadWorker(
             }
 
             setProgress(workDataOf(KEY_PROGRESS to 15, KEY_STAGE to "uploading"))
+            // The job id is stable across retries, so the backend can drop a repeated publish (HH-007).
+            val idempotencyKey = jobDirectory.name
             val successful = when (uploadType) {
                 "status" -> {
                     val response = repository.addStoryApiMultiPart(
-                        token, resolvedAssetType, caption, normalizedFiles, progressCallback
+                        token, resolvedAssetType, caption, normalizedFiles, progressCallback,
+                        idempotencyKey = idempotencyKey
                     )
                     response.status == 1 && response.code == 200
                 }
                 "reel" -> {
                     val cover = thumbnail ?: normalizedFiles.first()
                     val response = repository.addReelApiMultiPart(
-                        token, resolvedAssetType, caption, cover, normalizedFiles, progressCallback
+                        token, resolvedAssetType, caption, cover, normalizedFiles, progressCallback,
+                        idempotencyKey = idempotencyKey
                     )
                     response.status == 1 && response.code == 200
                 }
                 else -> {
                     val cover = thumbnail ?: normalizedFiles.first()
                     val response = repository.addPostApiMultiPart(
-                        token, resolvedAssetType, caption, postHeight, cover, normalizedFiles, progressCallback
+                        token, resolvedAssetType, caption, postHeight, cover, normalizedFiles, progressCallback,
+                        idempotencyKey = idempotencyKey
                     )
                     response.status == 1 && response.code == 200
                 }
@@ -270,14 +293,32 @@ class PersistentMediaUploadWorker(
                 permanentFailure(jobDirectory, error.localizedMessage ?: "Network upload failed")
             }
         } catch (error: Exception) {
-            // Unknown application/runtime failures are not assumed to be transient.
-            permanentFailure(jobDirectory, error.localizedMessage ?: "Media upload failed")
+            // Unknown failures keep the staged media and use the normal retry budget before
+            // giving up, instead of deleting the user's media on the first surprise (HH-006).
+            android.util.Log.e(TAG, "Unexpected media upload failure", error)
+            if (runAttemptCount < MAX_RETRY_COUNT) {
+                setProgress(workDataOf(KEY_PROGRESS to 1, KEY_STAGE to "retrying"))
+                Result.retry()
+            } else {
+                permanentFailure(jobDirectory, error.localizedMessage ?: "Media upload failed")
+            }
         }
     }
 
+    /**
+     * Ends this job without failing the jobs queued behind it. All Home uploads share one
+     * APPEND chain, and WorkManager fails every dependent of a FAILED request without running it,
+     * so a business failure is reported as SUCCEEDED with [KEY_FAILED] = true (HH-005).
+     */
     private fun permanentFailure(jobDirectory: File, message: String): Result {
         jobDirectory.deleteRecursively()
-        return Result.failure(workDataOf(KEY_ERROR to message))
+        return Result.success(
+            workDataOf(
+                KEY_FAILED to true,
+                KEY_ERROR to message,
+                KEY_UPLOAD_TYPE to inputData.getString(KEY_UPLOAD_TYPE)
+            )
+        )
     }
 
     private fun createForegroundInfo(): ForegroundInfo {
@@ -398,7 +439,9 @@ class PersistentMediaUploadWorker(
 
     private suspend fun downloadReplacementAudio(url: String, destination: File): File =
         suspendCancellableCoroutine { continuation ->
-            val call = OkHttpClient().newCall(Request.Builder().url(url).build())
+            // Shared connection pool; bounded download (HH-040).
+            val call = com.app.hihlo.network_call.RetrofitBuilder.baseClient
+                .newCall(Request.Builder().url(url).build())
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, error: java.io.IOException) {
@@ -417,8 +460,19 @@ class PersistentMediaUploadWorker(
                         }
                         try {
                             val body = it.body ?: error("Selected music response is empty")
+                            if (body.contentLength() > MAX_MUSIC_BYTES) error("Selected music file is too large")
                             destination.outputStream().use { output ->
-                                body.byteStream().use { input -> input.copyTo(output) }
+                                body.byteStream().use { input ->
+                                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                    var total = 0L
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        if (total > MAX_MUSIC_BYTES) error("Selected music file is too large")
+                                        output.write(buffer, 0, read)
+                                    }
+                                }
                             }
                             if (destination.length() <= 0L) error("Selected music file is empty")
                             if (continuation.isActive) continuation.resume(destination)
@@ -467,6 +521,12 @@ class PersistentMediaUploadWorker(
     }
 
     companion object {
+        private const val TAG = "MediaUploadWorker"
+        private const val MAX_MUSIC_BYTES = 20L * 1024L * 1024L
+        const val NO_USER_ID = -1
+        const val KEY_USER_ID = "user_id"
+        const val KEY_CAPTION_PATH = "caption_path"
+        const val KEY_FAILED = "failed"
         private const val CHANNEL_ID = "hihlo_media_uploads"
         private const val UPLOAD_NOTIFICATION_ID = 7402
         private const val MAX_RETRY_COUNT = 3

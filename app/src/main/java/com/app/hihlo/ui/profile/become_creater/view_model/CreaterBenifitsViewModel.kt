@@ -30,6 +30,7 @@ class CreatorsBenefitsViewModel :ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     creatorsBenefitsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

@@ -39,6 +39,7 @@ class UserPostListViewModel : ViewModel(){
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getReelCommentsLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -67,6 +68,7 @@ class UserPostListViewModel : ViewModel(){
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     postCommentLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -95,6 +97,7 @@ class UserPostListViewModel : ViewModel(){
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     replyToCommentLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -124,6 +127,7 @@ class UserPostListViewModel : ViewModel(){
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deletePostLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -152,6 +156,7 @@ class UserPostListViewModel : ViewModel(){
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     likeReelLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

@@ -62,7 +62,25 @@ class CallForegroundService : Service() {
             }
             ACTION_STOP -> stopForegroundService()
         }
-        return START_STICKY
+        // Not sticky: after process death there is no call to show, so the system must not
+        // recreate this service with a null intent (HH-013).
+        return START_NOT_STICKY
+    }
+
+    /**
+     * Android 14+ throws SecurityException if a foreground-service type is requested without its
+     * runtime permission. Audio calls never need the camera type, and video calls only get it when
+     * the camera permission is granted (HH-011).
+     */
+    private fun foregroundServiceTypes(callType: String): Int {
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        val cameraGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.CAMERA
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (callType != "audio" && cameraGranted) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        }
+        return types
     }
 
     @SuppressLint("ForegroundServiceType")
@@ -175,8 +193,7 @@ class CallForegroundService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notificationBuilder.build(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                foregroundServiceTypes(callType)
             )
         } else {
             startForeground(NOTIFICATION_ID, notificationBuilder.build())

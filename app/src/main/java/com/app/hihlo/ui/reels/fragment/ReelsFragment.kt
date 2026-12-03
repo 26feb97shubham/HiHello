@@ -337,25 +337,26 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
             )?.payload?.authToken, "0"
         )
         viewLifecycleOwner.lifecycleScope.launch {
+            // The reels API used to be called every 15 s while this screen was visible, which
+            // cost data and battery and churned the list during playback (HH-020). Now the list
+            // is refreshed once each time the user comes back to Reels, plus the existing
+            // pull/tab refreshes; the cheap comment-deleted flag check stays.
+            var firstStart = true
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                var ticksSinceRefresh = 0
+                if (firstStart) {
+                    firstStart = false
+                } else {
+                    getReels(RTVariable.REELS_CURRENT_PAGE, 6)
+                }
                 while (true) {
                     delay(1000)
-                    ticksSinceRefresh++
                     if (RTVariable.COMMENT_DELETED) {
                         RTVariable.COMMENT_DELETED = false
-                        //hitGetReelsApi(currentPage)
                         adapter.updateCommentCount(
                             RTVariable.POST_POSITION,
                             RTVariable.COMMENT_COUNT
                         )
                         updateCommentBar(binding.viewPager.currentItem)
-                    } else {
-                        // Was every 1s -> a full reels API call per second competed with video buffering.
-                        if (ticksSinceRefresh >= 15) {
-                            ticksSinceRefresh = 0
-                            getReels(RTVariable.REELS_CURRENT_PAGE, 6)
-                        }
                     }
                 }
             }
@@ -1680,7 +1681,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
                                 CommentPrefs.savePayload(
                                     requireContext(),
-                                    reelId.toInt(),
+                                    reelId,
                                     newPayload
                                 )
 
@@ -1698,7 +1699,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
 
                                 val oldPayload =
                                     viewModel.commentPayloadCache
-                                        ?: CommentPrefs.getPayload(requireContext(), reelId.toInt())
+                                        ?: CommentPrefs.getPayload(requireContext(), reelId)
 
                                 if (oldPayload != null) {
 
@@ -1717,7 +1718,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                     // ✅ Save correct list
                                     CommentPrefs.savePayload(
                                         requireContext(),
-                                        reelId.toInt(),
+                                        reelId,
                                         updatedPayload
                                     )
 
@@ -1737,7 +1738,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                     viewModel.commentPayloadCache = newPayload
                                     CommentPrefs.savePayload(
                                         requireContext(),
-                                        reelId.toInt(),
+                                        reelId,
                                         newPayload
                                     )
                                 }
@@ -1749,7 +1750,7 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
                                 viewModel.commentPayloadCache = newPayload
                                 CommentPrefs.savePayload(
                                     requireContext(),
-                                    reelId.toInt(),
+                                    reelId,
                                     newPayload
                                 )
 
@@ -1866,7 +1867,6 @@ class ReelsFragment : BaseFragment<FragmentReelsBinding>() {
         viewModel.getGenerateAgoraTokenLiveData().observe(viewLifecycleOwner) {
             when (it.status) {
                 Status.SUCCESS -> {
-                    Log.e("TAG", "Agora token success: ${Gson().toJson(it)}")
                     if (it.data?.status == 1) {
                         if (it.data.code == 200) {
                             Log.i("TAG", "setObserver: " + it.data.payload.calleeId)

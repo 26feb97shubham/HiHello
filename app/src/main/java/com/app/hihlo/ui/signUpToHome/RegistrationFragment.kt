@@ -278,7 +278,7 @@ class RegistrationFragment : BaseNewFragment<FragmentRegistrationBinding, SignUp
     }
 
     private fun observer(viewBinding: FragmentRegistrationBinding) {
-        mViewModel.checkUserNameResponse.observe(this) {
+        mViewModel.checkUserNameResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 viewBinding.apply {
                     isUsernameAvailable = it.peekContent().payload.usernameAvailable
@@ -292,7 +292,7 @@ class RegistrationFragment : BaseNewFragment<FragmentRegistrationBinding, SignUp
             }
         }
 
-        mViewModel.sendEmailOtpResponse.observe(this) {
+        mViewModel.sendEmailOtpResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 val signUpRequest = SignUpRequest(
                     name = mViewModel.mNameLiveData.value ?: "",
@@ -316,7 +316,7 @@ class RegistrationFragment : BaseNewFragment<FragmentRegistrationBinding, SignUp
             }
         }
 
-        mViewModel.socialSignUpResponse.observe(this) {
+        mViewModel.socialSignUpResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 Preferences.setStringPreference(requireContext(), IS_LOGIN, "2")

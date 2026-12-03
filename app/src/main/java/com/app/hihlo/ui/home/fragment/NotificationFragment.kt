@@ -459,8 +459,17 @@ class NotificationFragment : BaseFragment<FragmentNotificationBinding>() {
         }
     }
 
+    // One delayed navigation at a time, and only while this screen is still showing (HH-034).
+    private var navigationPending = false
+
     private fun navigateTo(actionId: Int, bundle: Bundle? = null) {
+        if (navigationPending) return
+        navigationPending = true
         Handler(Looper.getMainLooper()).postDelayed({
+            navigationPending = false
+            if (view == null || !viewLifecycleOwner.lifecycle.currentState
+                    .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            ) return@postDelayed
             try {
                 val navOptions = androidx.navigation.NavOptions.Builder()
                     .setEnterAnim(R.anim.slide_in_right)
@@ -1158,7 +1167,6 @@ class NotificationFragment : BaseFragment<FragmentNotificationBinding>() {
 
     private fun hitNotificationListApi(page: Int) {
         val token = "Bearer " + Preferences.getCustomModelPreference<LoginResponse>(requireContext(), LOGIN_DATA)?.payload?.authToken
-        Log.d("NotificationPerf", "TOKEN = $token")
         viewModel.hitNotificationListDataApi(token, "100", page.toString())
     }
 

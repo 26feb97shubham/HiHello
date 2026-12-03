@@ -24,7 +24,7 @@ class ForgotPasswordFragment :
     }
 
     private fun observer() {
-        mViewModel.forgotPasswordResponse.observe(this) {
+        mViewModel.forgotPasswordResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 val data = SignUpRequest(

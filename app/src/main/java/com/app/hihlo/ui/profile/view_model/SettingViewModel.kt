@@ -37,6 +37,7 @@ class SettingViewModel : BaseViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     logoutUserLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }

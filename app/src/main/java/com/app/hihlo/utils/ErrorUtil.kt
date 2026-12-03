@@ -12,7 +12,6 @@ object ErrorUtil {
 
     fun handlerGeneralError(context: Context?, throwable: Throwable) {
         logD(throwable.message ?: "")
-        throwable.printStackTrace()
         if (context == null) return
         when (throwable) {
             is ConnectException -> {
@@ -30,11 +29,9 @@ object ErrorUtil {
                     when (throwable.code()) {
                         401 -> {
                             displayError(context, throwable)
-                            SharedPreferenceUtil.getInstance(context).logoutUser()
-                            //TODO Logout
-                            //val intent = Intent(context, LoginActivity::class.java)
-                            //intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
-                            //context.startActivity(intent)
+                            // The real session lives in Preferences; SharedPreferenceUtil.logoutUser()
+                            // cleared a different file and left the user signed in (HH-012).
+                            SessionManager.onUnauthorized(context)
                         }
 
                         else -> {

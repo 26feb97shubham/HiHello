@@ -26,42 +26,6 @@ class RecentChatListViewModel: ViewModel() {
     var isLoaded: Boolean = false
     val firestore = FirebaseFirestore.getInstance()
 
-    fun getRecentChatLists(userId: String): LiveData<List<RecentChats>> {
-        val mainChatList = MutableLiveData<List<RecentChats>>()
-
-        val uid = userId
-        if (uid.isEmpty()) {
-            mainChatList.value = emptyList()
-            return mainChatList
-        }
-
-        firestore.collection("recentChats")
-            .document(uid)
-            .collection("chats")
-            .orderBy("time", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, exception ->
-
-                if (exception != null || snapshot == null || snapshot.isEmpty) {
-                    mainChatList.value = emptyList()
-                    return@addSnapshotListener
-                }
-
-                val chatlist = snapshot.documents
-                    .mapNotNull { it.toObject(RecentChats::class.java) }
-                    .filter { it.sender == uid && it.archived != "1" }
-                    .sortedWith(
-                        compareByDescending<RecentChats> { it.pinned == "1" }
-                            .thenByDescending { it.time }
-                    )
-
-                mainChatList.value = chatlist
-            }
-
-        return mainChatList
-    }
-
-
-
     private val recentChatLiveData = SingleLiveEvent<Resources<GetRecentChatResponse>>()
 
     fun getRecentChatLiveData(): LiveData<Resources<GetRecentChatResponse>> {
@@ -84,6 +48,7 @@ class RecentChatListViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     recentChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -118,6 +83,7 @@ class RecentChatListViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     requestChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -149,6 +115,7 @@ class RecentChatListViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deleteRecentChatLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -178,6 +145,7 @@ class RecentChatListViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     handleMessageRequestLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

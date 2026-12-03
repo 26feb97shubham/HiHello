@@ -151,6 +151,14 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
             .edit().putBoolean(id.toString(), true).apply()
     }
 
+    /** Drops "handled" markers for jobs WorkManager no longer reports, so the file stays small (HH-037). */
+    private fun prunePersistentUploadHandled(knownIds: Set<String>) {
+        val prefs = requireContext().getSharedPreferences("persistent_media_uploads", Context.MODE_PRIVATE)
+        val stale = prefs.all.keys.filter { it !in knownIds }
+        if (stale.isEmpty()) return
+        prefs.edit().apply { stale.forEach { remove(it) } }.apply()
+    }
+
     override fun getLayoutId(): Int {
         return R.layout.fragment_home_new
     }
@@ -200,8 +208,12 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 }
 
                 // Process completed jobs even when the next upload is already queued.
+                // A job that ended with a business failure reports SUCCEEDED + KEY_FAILED so it does
+                // not fail the uploads queued behind it (HH-005); show it as a failure here.
                 val completedJobs = workInfos.filter {
-                    it.state == WorkInfo.State.SUCCEEDED && !wasPersistentUploadHandled(it.id)
+                    it.state == WorkInfo.State.SUCCEEDED &&
+                        !it.outputData.getBoolean(PersistentMediaUploadWorker.KEY_FAILED, false) &&
+                        !wasPersistentUploadHandled(it.id)
                 }
                 if (active == null && completedJobs.isNotEmpty()) {
                     addReelViewModel.updateHomeUploadProgress(100)
@@ -231,7 +243,10 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                 }
 
                 val failedJobs = workInfos.filter {
-                    it.state == WorkInfo.State.FAILED && !wasPersistentUploadHandled(it.id)
+                    (it.state == WorkInfo.State.FAILED ||
+                        (it.state == WorkInfo.State.SUCCEEDED &&
+                            it.outputData.getBoolean(PersistentMediaUploadWorker.KEY_FAILED, false))) &&
+                        !wasPersistentUploadHandled(it.id)
                 }
                 if (active == null && failedJobs.isNotEmpty()) {
                     addReelViewModel.updateHomeUploadProgress(null)
@@ -245,6 +260,7 @@ class HomeNewFragment : BaseFragment<FragmentHomeNewBinding>() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
+                prunePersistentUploadHandled(workInfos.map { it.id.toString() }.toSet())
                 if (active == null && completedJobs.isEmpty() && failedJobs.isEmpty() &&
                     addReelViewModel.getHomeUploadProgress().value == 100
                 ) {

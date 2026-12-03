@@ -168,7 +168,7 @@ class GetStartedFragment :
 
 
     private fun observeGoogleLoginCheck() {
-        mViewModel.socialLoginCheckResponse.observe(this) {
+        mViewModel.socialLoginCheckResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 val response = it.peekContent()
                 if (response?.error == false && response.payload != null) {
@@ -194,7 +194,7 @@ class GetStartedFragment :
     }
     
     private fun observeGoogleSignUp() {
-        mViewModel.socialSignUpResponse.observe(this) {
+        mViewModel.socialSignUpResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 Preferences.setStringPreference(requireContext(), IS_LOGIN, "2")

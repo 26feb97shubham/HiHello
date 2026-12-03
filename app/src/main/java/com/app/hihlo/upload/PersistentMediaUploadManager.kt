@@ -12,6 +12,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.app.hihlo.preferences.LOGIN_DATA
+import com.app.hihlo.preferences.Preferences
+import com.app.hihlo.ui.signUpToHome.LoginResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -51,7 +54,7 @@ object PersistentMediaUploadManager {
                     source.copyTo(target, overwrite = true)
                 }
             }
-            val input = baseInput(jobDirectory, uploadType, assetType, caption, postHeightSize)
+            val input = baseInput(appContext, jobDirectory, uploadType, assetType, caption, postHeightSize)
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, stagedMedia.map { it.absolutePath }.toTypedArray())
                 .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
                 .build()
@@ -90,7 +93,7 @@ object PersistentMediaUploadManager {
                     source.copyTo(target, overwrite = true)
                 }
             }
-            val input = baseInput(jobDirectory, uploadType, "V", caption, postHeightSize)
+            val input = baseInput(appContext, jobDirectory, uploadType, "V", caption, postHeightSize)
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, arrayOf(stagedVideo.absolutePath))
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_URIS, emptyArray())
                 .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
@@ -157,7 +160,7 @@ object PersistentMediaUploadManager {
                 }
             }
 
-            val builder = baseInput(jobDirectory, uploadType, "V", caption, postHeightSize)
+            val builder = baseInput(appContext, jobDirectory, uploadType, "V", caption, postHeightSize)
                 .putString(PersistentMediaUploadWorker.KEY_THUMBNAIL_PATH, stagedThumbnail?.absolutePath)
                 .putStringArray(PersistentMediaUploadWorker.KEY_MEDIA_PATHS, emptyArray())
                 .putString(PersistentMediaUploadWorker.KEY_RENDER_SOURCE_PATH, sourceFile.absolutePath)
@@ -210,17 +213,27 @@ object PersistentMediaUploadManager {
     }
 
     private fun baseInput(
+        context: Context,
         jobDirectory: File,
         uploadType: String,
         assetType: String,
         caption: String,
         postHeightSize: Int
-    ) = Data.Builder()
-        .putString(PersistentMediaUploadWorker.KEY_JOB_DIRECTORY, jobDirectory.absolutePath)
-        .putString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE, uploadType)
-        .putString(PersistentMediaUploadWorker.KEY_ASSET_TYPE, assetType)
-        .putString(PersistentMediaUploadWorker.KEY_CAPTION, caption)
-        .putInt(PersistentMediaUploadWorker.KEY_POST_HEIGHT, postHeightSize)
+    ): Data.Builder {
+        // The caption goes to a file: WorkManager input Data is capped at 10 KB (HH-041).
+        val captionFile = File(jobDirectory, "caption.txt").apply { writeText(caption) }
+        // Bind the job to the account that created it (HH-008).
+        val ownerUserId = Preferences.getCustomModelPreference<LoginResponse>(
+            context, LOGIN_DATA
+        )?.payload?.userId ?: PersistentMediaUploadWorker.NO_USER_ID
+        return Data.Builder()
+            .putString(PersistentMediaUploadWorker.KEY_JOB_DIRECTORY, jobDirectory.absolutePath)
+            .putString(PersistentMediaUploadWorker.KEY_UPLOAD_TYPE, uploadType)
+            .putString(PersistentMediaUploadWorker.KEY_ASSET_TYPE, assetType)
+            .putString(PersistentMediaUploadWorker.KEY_CAPTION_PATH, captionFile.absolutePath)
+            .putInt(PersistentMediaUploadWorker.KEY_POST_HEIGHT, postHeightSize)
+            .putInt(PersistentMediaUploadWorker.KEY_USER_ID, ownerUserId)
+    }
 
     private fun enqueueWork(context: Context, jobId: UUID, input: Data): UUID {
         val request = OneTimeWorkRequestBuilder<PersistentMediaUploadWorker>()
@@ -232,7 +245,7 @@ object PersistentMediaUploadManager {
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(PersistentMediaUploadWorker.TAG_HOME_MEDIA_UPLOAD)
-            .addTag("media_upload_$jobId")
+            .addTag("$JOB_TAG_PREFIX$jobId")
             .build()
 
         // Serialize Home uploads so one avatar percentage always refers to one job.
@@ -243,6 +256,39 @@ object PersistentMediaUploadManager {
         )
         return jobId
     }
+
+    /** Cancels every queued or running Home upload, e.g. on logout or account switch (HH-008). */
+    fun cancelAll(context: Context) {
+        WorkManager.getInstance(context.applicationContext)
+            .cancelAllWorkByTag(PersistentMediaUploadWorker.TAG_HOME_MEDIA_UPLOAD)
+    }
+
+    /**
+     * Deletes staged job folders that no unfinished WorkManager job refers to anymore
+     * (cancelled, pruned or cascade-failed jobs). Blocking: call off the main thread (HH-023).
+     */
+    fun sweepOrphanJobs(context: Context) {
+        val appContext = context.applicationContext
+        val root = File(appContext.filesDir, "media_upload_jobs")
+        val folders = root.listFiles()?.filter { it.isDirectory }.orEmpty()
+        if (folders.isEmpty()) return
+        val liveJobIds = WorkManager.getInstance(appContext)
+            .getWorkInfosByTag(PersistentMediaUploadWorker.TAG_HOME_MEDIA_UPLOAD)
+            .get()
+            .filterNot { it.state.isFinished }
+            .flatMap { info -> info.tags }
+            .filter { it.startsWith(JOB_TAG_PREFIX) }
+            .map { it.removePrefix(JOB_TAG_PREFIX) }
+            .toSet()
+        val now = System.currentTimeMillis()
+        folders
+            // Skip folders touched recently: an enqueue may still be staging into them.
+            .filter { it.name !in liveJobIds && now - it.lastModified() > ORPHAN_MIN_AGE_MS }
+            .forEach { it.deleteRecursively() }
+    }
+
+    private const val JOB_TAG_PREFIX = "media_upload_"
+    private const val ORPHAN_MIN_AGE_MS = 10L * 60L * 1000L
 
     fun observeHomeUploads(context: Context) =
         WorkManager.getInstance(context.applicationContext)

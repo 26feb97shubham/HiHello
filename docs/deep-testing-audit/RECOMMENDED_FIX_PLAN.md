@@ -1,6 +1,6 @@
 # Recommended Fix Plan
 
-This plan proposes fixes only; no production code was changed in this audit. Each step should land as its own small PR with the regression test named in [BUG_REGISTER.md](BUG_REGISTER.md), and be verified on a device before it is called fixed. Effort is a rough estimate for one Android developer: S ≤ half a day, M ≤ 2 days, L > 2 days.
+This plan was written before the fix pass. See [FIX_STATUS.md](FIX_STATUS.md) for what has since been changed in code. Each step should land as its own small PR with the regression test named in [BUG_REGISTER.md](BUG_REGISTER.md), and be verified on a device before it is called fixed. Effort is a rough estimate for one Android developer: S ≤ half a day, M ≤ 2 days, L > 2 days.
 
 ## Phase 0: Unblock verification (start now, in parallel)
 

@@ -39,6 +39,7 @@ class NotificationViewModel: ViewModel() {
                     )
                 )
             } catch (ex: Exception) {
+                if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                 notificationActorsLiveData.postValue(
                     Resources.error(ex.localizedMessage, null)
                 )
@@ -64,6 +65,7 @@ class NotificationViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     notificationListLiveDate.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -93,6 +95,7 @@ class NotificationViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     readNotificationLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -123,6 +126,7 @@ class NotificationViewModel: ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     deleteNotificationLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -180,6 +184,7 @@ class NotificationViewModel: ViewModel() {
                         Resources.success(ApiRepository().getFollowUserApi(token, request))
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     followUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
                 }
             }
@@ -200,6 +205,7 @@ class NotificationViewModel: ViewModel() {
                         Resources.success(ApiRepository().getUnfollowUserApi(token, request))
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     unfollowUserLiveData.postValue(Resources.error(ex.localizedMessage, null))
                 }
             }

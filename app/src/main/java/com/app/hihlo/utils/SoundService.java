@@ -52,12 +52,16 @@ public class SoundService extends Service {
 //        player.setVolume(100, 100);
 //        player.start();
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            r.setLooping(true);
+        // Some devices have no default ringtone; getRingtone() then returns null (HH-013).
+        if (r != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                r.setLooping(true);
+            }
+            r.play();
         }
-        r.play();
-
-        return 1;
+        // START_NOT_STICKY: if the process dies while ringing, the system must not restart
+        // this service and loop the ringtone with no call screen to stop it (HH-013).
+        return START_NOT_STICKY;
     }
 
     public void setVolumeLow() {
@@ -110,7 +114,9 @@ public class SoundService extends Service {
             player.stop();
             player.release();
         }
-        r.stop();
+        if (r != null) {
+            r.stop();
+        }
     }
 
     @Override
@@ -134,7 +140,9 @@ public class SoundService extends Service {
             player.stop();
             player.release();
         }
-        r.stop();
+        if (r != null) {
+            r.stop();
+        }
 
         /*val socket:Socket
 

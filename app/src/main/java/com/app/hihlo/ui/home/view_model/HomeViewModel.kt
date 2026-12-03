@@ -66,6 +66,7 @@ open class HomeViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     genderListLiveData.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -94,6 +95,7 @@ open class HomeViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     homeLiveDate.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -125,6 +127,7 @@ open class HomeViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     getCreatorListResponse.postValue(
                         Resources.error(
                             ex.localizedMessage ?: "",
@@ -184,6 +187,7 @@ open class HomeViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     addStoryLiveDate.postValue(Resources.error(ex.localizedMessage ?: "", null))
 
                 }
@@ -213,6 +217,7 @@ open class HomeViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     setRemoveCoverResponse.postValue(
                         Resources.error(
                             ex.localizedMessage ?: "",

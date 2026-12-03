@@ -38,7 +38,7 @@ class SelectInterestFragment :
     }
 
     private fun observer() {
-        mViewModel.interestListResponse.observe(this) {
+        mViewModel.interestListResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 Log.d(
                     "SIGNUP_API_DEBUG",
@@ -53,7 +53,7 @@ class SelectInterestFragment :
             }
         }
 
-        mViewModel.registerUserResponse.observe(this) {
+        mViewModel.registerUserResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 Log.d(
                     "SIGNUP_API_DEBUG",

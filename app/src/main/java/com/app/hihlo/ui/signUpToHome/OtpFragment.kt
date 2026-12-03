@@ -57,7 +57,7 @@ class OtpFragment :
     }
 
     private fun setUpObserver(viewBinding: FragmentOtpBinding) {
-        mViewModel.sendEmailOtpResponse.observe(this) {
+        mViewModel.sendEmailOtpResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 resendTimer(viewBinding)
@@ -65,7 +65,7 @@ class OtpFragment :
             }
         }
 
-        mViewModel.verifyEmailOtpResponse.observe(this) {
+        mViewModel.verifyEmailOtpResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 val model = SignUpRequest(

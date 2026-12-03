@@ -32,6 +32,7 @@ class SendCoinsBottomSheetViewModel : ViewModel(){
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     rechargeCoinsLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }

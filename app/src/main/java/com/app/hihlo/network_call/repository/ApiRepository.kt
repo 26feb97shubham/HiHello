@@ -101,7 +101,8 @@ class ApiRepository {
         postHeightSize: Int,
         thumbnail: File,
         mediaFiles: List<File>,
-        onProgress: ((Long, Long) -> Unit)? = null
+        onProgress: ((Long, Long) -> Unit)? = null,
+        idempotencyKey: String? = null
     ): CommonResponse {
         val allFiles = listOf(thumbnail) + mediaFiles
         val progressCallbacks = createMultipartProgressCallbacks(allFiles, onProgress)
@@ -115,7 +116,8 @@ class ApiRepository {
             ),
             media = mediaFiles.mapIndexed { index, file ->
                 MultipartUtils.mediaPart(file, onProgress = progressCallbacks[index + 1])
-            }
+            },
+            idempotencyKey = idempotencyKey
         )
     }
 
@@ -127,7 +129,8 @@ class ApiRepository {
         caption: String,
         thumbnail: File,
         mediaFiles: List<File>,
-        onProgress: ((Long, Long) -> Unit)? = null
+        onProgress: ((Long, Long) -> Unit)? = null,
+        idempotencyKey: String? = null
     ): CommonResponse {
         val allFiles = listOf(thumbnail) + mediaFiles
         val progressCallbacks = createMultipartProgressCallbacks(allFiles, onProgress)
@@ -140,7 +143,8 @@ class ApiRepository {
             ),
             media = mediaFiles.mapIndexed { index, file ->
                 MultipartUtils.mediaPart(file, onProgress = progressCallbacks[index + 1])
-            }
+            },
+            idempotencyKey = idempotencyKey
         )
     }
 
@@ -187,7 +191,8 @@ class ApiRepository {
         assetType: String,
         caption: String,
         mediaFiles: List<File>,
-        onProgress: ((Long, Long) -> Unit)? = null
+        onProgress: ((Long, Long) -> Unit)? = null,
+        idempotencyKey: String? = null
     ): AddStoryResponse {
         val progressCallbacks = createMultipartProgressCallbacks(mediaFiles, onProgress)
         return service.addStory(
@@ -196,7 +201,8 @@ class ApiRepository {
             caption = MultipartUtils.text(caption),
             media = mediaFiles.mapIndexed { index, file ->
                 MultipartUtils.mediaPart(file, onProgress = progressCallbacks[index])
-            }
+            },
+            idempotencyKey = idempotencyKey
         )
     }
 

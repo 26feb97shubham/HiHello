@@ -52,7 +52,7 @@ class AddCountryFragment :
     }
 
     private fun observer(viewBinding: FragmentAddCountryBinding) {
-        mViewModel.cityListResponse.observe(this) { event ->
+        mViewModel.cityListResponse.observe(viewLifecycleOwner) { event ->
             val content = event?.peekContent()
             if (content != null) {
                 val newCities = content.payload?.cities ?: emptyList()

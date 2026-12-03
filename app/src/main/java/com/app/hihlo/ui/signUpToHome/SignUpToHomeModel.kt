@@ -46,12 +46,15 @@ data class LoginPayload(
 
 data class RazorPayDetails(
     var RAZOR_PAYID: String? = null,
-    var RAZOR_PAY_SECRET: String? = null,
+    // Server-only secret, never used by the app. @Transient keeps Gson from reading or
+    // persisting it if the backend still sends it (HH-002). The backend should stop sending it.
+    @Transient var RAZOR_PAY_SECRET: String? = null,
 )
 
 data class AgoraDetails(
     var AGORA_APP_ID: String? = null,
-    var AGORA_APP_CERTIFICATE: String? = null,
+    // Server-only secret, never used by the app (tokens come from the generate-token API). See HH-002.
+    @Transient var AGORA_APP_CERTIFICATE: String? = null,
 )
 
 data class S3Detail(

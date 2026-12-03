@@ -53,7 +53,7 @@ class NewPasswordFragment : BaseNewFragment<FragmentNewPasswordBinding, SignUpTo
         }
     }
     /*private fun observer() {
-        mViewModel.resetPasswordResponse.observe(this) {
+        mViewModel.resetPasswordResponse.observe(viewLifecycleOwner) {
             if (it?.peekContent() != null) {
                 showToast(it.peekContent().message ?: "")
                 findNavController().navigate(

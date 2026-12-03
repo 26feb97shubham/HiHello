@@ -771,6 +771,10 @@ class EditProfileNewFragment : Fragment() {
             Toast.makeText(requireActivity(), "Please select city", Toast.LENGTH_SHORT).show()
         } else if (aboutMe.isEmpty()) {
             Toast.makeText(requireActivity(), "Please enter your Bio.", Toast.LENGTH_SHORT).show()
+        } else if (selectedGenderId_ == null) {
+            // The gender list has not loaded (or nothing was picked); sending "null" saved a
+            // broken gender on the server (HH-031).
+            Toast.makeText(requireActivity(), "Please select gender", Toast.LENGTH_SHORT).show()
         } else {
             var imageUrlToSend = ""
             if (newImageUrl.isEmpty()) {
@@ -778,7 +782,6 @@ class EditProfileNewFragment : Fragment() {
             } else {
                 imageUrlToSend = newImageUrl
             }
-            val gender = binding.spinGender.selectedItemId.toInt() + 1
             val model = EditProfileRequest(
                 name = etName.toString(),
                 username = etUserName.toString(),

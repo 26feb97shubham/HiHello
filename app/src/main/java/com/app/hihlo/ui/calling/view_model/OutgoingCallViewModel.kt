@@ -35,6 +35,7 @@ class OutgoingCallViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     updateOnlineStatusLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -65,6 +66,7 @@ class OutgoingCallViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     endCallLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -93,6 +95,7 @@ class OutgoingCallViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     coinDeductionLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -123,6 +126,7 @@ class OutgoingCallViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     saveCallLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
@@ -152,6 +156,7 @@ class OutgoingCallViewModel : ViewModel() {
                         )
                     )
                 } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex // HH-035
                     updateCallStatusLiveData.postValue(Resources.error(ex.localizedMessage, null))
 
                 }
